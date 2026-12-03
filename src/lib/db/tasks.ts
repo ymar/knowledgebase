@@ -101,14 +101,15 @@ export async function completeTask(id: string, done: boolean, today: string): Pr
   const d = db();
   const row = await d
     .prepare(`SELECT json_extract(properties, '$.date') AS date, json_extract(properties, '$.repeat') AS repeat,
-                     json_extract(properties, '$.repeat_from') AS repeat_from
+                     json_extract(properties, '$.repeat_from') AS repeat_from, json_extract(properties, '$.repeat_days') AS repeat_days
               FROM objects WHERE id = ? AND deleted_at IS NULL`)
     .bind(id)
-    .first<{ date: string | null; repeat: string | null; repeat_from: string | null }>();
+    .first<{ date: string | null; repeat: string | null; repeat_from: string | null; repeat_days: string | null }>();
   if (!row) throw new Error('Not found');
   const now = nowIso();
   if (done && row.repeat) {
-    const next = nextDateOnComplete(row.date, row.repeat, row.repeat_from, today);
+    const days = (() => { try { const v = JSON.parse(row.repeat_days ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } })();
+    const next = nextDateOnComplete(row.date, row.repeat, row.repeat_from, today, days);
     await d
       .prepare(`UPDATE objects SET properties = json_set(properties, '$.date', ?, '$.done', json('false'), '$.last_done', ?),
                 updated_at = ? WHERE id = ?`)
@@ -263,4 +264,30 @@ export async function staleTasks(ws: string, today: string, limit = 100): Promis
     .bind(ws, weekAgo, limit)
     .all<TaskRow>();
   return results;
+}
+
+export interface WeekPlanRows {
+  /** Tasks planned Monday to Sunday (done ones too), by date. */
+  planned: TaskRow[];
+  /** Open tasks without a date (the Inbox), newest first. */
+  unplanned: TaskRow[];
+  /** Open tasks planned before this Monday. */
+  earlier: TaskRow[];
+}
+
+/** Everything the week planner shows for the week starting `monday`. */
+export async function weekPlan(ws: string, monday: string, sunday: string): Promise<WeekPlanRows> {
+  const d = db();
+  const [planned, unplanned, earlier] = await d.batch([
+    d.prepare(`${SELECT} WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+               AND json_extract(o.properties, '$.date') BETWEEN ? AND ?
+               ORDER BY json_extract(o.properties, '$.date'), done, ${ORDER}`).bind(ws, monday, sunday),
+    d.prepare(`${SELECT} WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+               AND COALESCE(json_extract(o.properties, '$.done'), 0) = 0 AND json_extract(o.properties, '$.date') IS NULL
+               ORDER BY o.created_at DESC LIMIT 60`).bind(ws),
+    d.prepare(`${SELECT} WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+               AND COALESCE(json_extract(o.properties, '$.done'), 0) = 0 AND json_extract(o.properties, '$.date') < ?
+               ORDER BY json_extract(o.properties, '$.date') LIMIT 60`).bind(ws, monday),
+  ]);
+  return { planned: planned.results as TaskRow[], unplanned: unplanned.results as TaskRow[], earlier: earlier.results as TaskRow[] };
 }

@@ -207,6 +207,18 @@ Do not copy Capacities assets, icons, logo or wording.
     Today / Tomorrow / Someday (no date) / Drop (trash) via `POST /api/tasks/triage`. Rows show ↷N from 2.
   - Wrap up the day (`WrapUp.astro` on today's note): tick done, move the rest (tomorrow, Monday on Fri/Sat, or
     leave), add a line to today's note through the `kb:capture` path. `POST /api/tasks/wrap-up`; MCP `wrap_up_day`.
+- Planning, batch 2 (from sdras/badumching):
+  - Week planner: Tasks › Week (`?week=`; `WeekPlanner.astro`, `weekPlan`): Mon–Fri, Weekend (drops land on Saturday,
+    Sunday once Saturday has passed) and Unplanned (no date, plus open tasks from before the week). Drag or the per-card
+    select moves (`POST /api/tasks/move {id, date|null}`); "+ Add" plans a task on that day (title syntax works; focus
+    returns to that column); hours per day vs the work day. Columns are `relative` so sr-only labels can't widen the page.
+  - Routines on chosen days (migration 0019): Repeat "Chosen days" + multi-select "Repeat on" (Mon..Sun);
+    `nextOccurrence(from, repeat, anchor, days)`.
+  - Goals week: a Tasks done card, and Past weeks (`pastWeeks`: done per week by `done_at`, weekly goals achieved,
+    reviewed) linking to each week.
+  - Accent color per workspace (`settings.accent`, `ACCENTS` in db/workspaces.ts; set on /workspaces): Base injects
+    `--primary`/`--primary-ink` overrides for light and dark. Celebration: ticking the last open task of a day's list
+    sends `kb:all-done`; Base shows a short note (no animation with reduced motion).
 - Custom domain: `kb.ymar.nl` is attached to the Worker and protected by Access (Managed OAuth). Add a hostname to
   the Worker only after it is in the same Access application; otherwise it serves the app unprotected.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.
@@ -359,6 +371,17 @@ Ranked by value for daily use. SCHEMA items need the SQL approved first.
 - [x] **Weekly and meta goals** (inspired by badumching): weekly goals that serve longer goals, with a week review.
 - [ ] **Files as objects**: PDFs and images as their own type, with properties, tags and backlinks.
 - [ ] **Editable block references** (edit in place, not only in the source).
+
+### Round 4: the rest of sdras/badumching (in scope)
+
+- [x] Estimates, day capacity, pushed-task triage, wrap up the day (batch 1).
+- [x] Week planner, routines on chosen days, week numbers and past weeks, accent color, celebration (batch 2).
+- [ ] Timeline (Gantt) with dependencies; plan back from a deadline or forward from a start (batch 3).
+- [ ] Month calendar block inside a note, showing that note's tasks by date (batch 3).
+- [ ] Social planner: posts per platform with weekly targets and an ideas pile (batch 4).
+- [ ] Undo for task actions (drop, move, wrap up) (batch 4).
+- [ ] WebMCP: tools for in-browser agents on the page (batch 4).
+- Out of scope: the built-in AI assistant, screenshot import, calendar sync and meeting prep, Unsplash, Supabase sync.
 
 ### Only if asked (P3)
 

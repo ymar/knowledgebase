@@ -175,6 +175,11 @@ const openToMove = moveOpen
       });
       if (!res.ok) return set(!next);
       const r = (await res.json()) as { done: boolean; date: string | null };
+      // Last open task of today ticked: celebrate (daily note sections only: planned and overdue/due).
+      if (next && r.done) {
+        const rows = [...section.querySelectorAll<HTMLElement>('[data-task-list=planned] [data-task], [data-task-list=due] [data-task], [data-task-list=today] [data-task]')];
+        if (rows.length && rows.every((x) => x.dataset.done === 'true')) document.dispatchEvent(new CustomEvent('kb:all-done'));
+      }
       // A recurring task stays open and moves on: show where it went.
       if (next && !r.done && r.date) {
         setTimeout(() => set(false), 350);

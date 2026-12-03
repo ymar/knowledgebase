@@ -4,10 +4,12 @@ import TaskList from '../components/TaskList.astro';
 import TaskBoard from '../components/TaskBoard.astro';
 import DatePicker from '../components/DatePicker.astro';
 import Icon from '../components/Icon.astro';
-import { staleTasks, getWorkspaceSettings, allTags, allTasks, getTypeById, listCollections, listViews, taskBoard, taskTypeIdFor } from '../lib/db';
+import { weekPlan, staleTasks, getWorkspaceSettings, allTags, allTasks, getTypeById, listCollections, listViews, taskBoard, taskTypeIdFor } from '../lib/db';
 import BulkBar from '../components/BulkBar.astro';
 import ChecklistList from '../components/ChecklistList.astro';
-import { requestTimeZone, todayIn } from '../lib/format';
+import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
+import { mondayOf, weekNumber } from '../lib/goal-week';
+import WeekPlanner from '../components/WeekPlanner.astro';
 import { specToQuery } from '../lib/view-results';
 import { formatMinutes } from '../lib/duration';
 
@@ -16,10 +18,14 @@ const today = todayIn(requestTimeZone(Astro.request));
 const typeId = await taskTypeIdFor(ws.id);
 const settings = await getWorkspaceSettings(ws.id);
 const stale = typeId ? await staleTasks(ws.id, today) : [];
-const TABS = [['today', 'Today'], ['inbox', 'Inbox'], ['scheduled', 'Scheduled'], ['open', 'Open'], ['board', 'Board'], ['stale', 'Pushed'], ['checklists', 'Checklists'], ['completed', 'Completed']] as const;
+// Week planner (?week=any date in it).
+const weekParam = Astro.url.searchParams.get('week') ?? '';
+const planMonday = mondayOf(isIsoDay(weekParam) ? weekParam : today);
+const TABS = [['today', 'Today'], ['week', 'Week'], ['inbox', 'Inbox'], ['scheduled', 'Scheduled'], ['open', 'Open'], ['board', 'Board'], ['stale', 'Pushed'], ['checklists', 'Checklists'], ['completed', 'Completed']] as const;
 type Tab = (typeof TABS)[number][0];
 const tabParam = Astro.url.searchParams.get('tab');
 const tab: Tab = (TABS.find(([k]) => k === tabParam)?.[0] ?? 'today') as Tab;
+const plan = typeId && tab === 'week' ? await weekPlan(ws.id, planMonday, addDays(planMonday, 6)) : null;
 
 const [t, board, taskType, views] = typeId
   ? await Promise.all([allTasks(ws.id, today), tab === 'board' ? taskBoard(ws.id) : null, getTypeById(typeId), listViews(typeId)])
@@ -27,8 +33,8 @@ const [t, board, taskType, views] = typeId
 const [bulkTags, bulkCollections] = typeId ? await Promise.all([allTags(ws.id), listCollections(typeId)]) : [[], []];
 const notice = Astro.url.searchParams.get('notice');
 const counts: Record<Tab, number | null> = t
-  ? { today: t.today.filter((x) => !x.done).length, inbox: t.inbox.length, scheduled: t.scheduled.length, open: t.open.length, board: null, stale: stale.length || null, checklists: null, completed: null }
-  : { today: null, inbox: null, scheduled: null, open: null, board: null, stale: null, checklists: null, completed: null };
+  ? { today: t.today.filter((x) => !x.done).length, inbox: t.inbox.length, scheduled: t.scheduled.length, open: t.open.length, board: null, week: null, stale: stale.length || null, checklists: null, completed: null }
+  : { today: null, inbox: null, scheduled: null, open: null, board: null, week: null, stale: null, checklists: null, completed: null };
 
 // Scheduled: one group per day (the planned date, else the deadline), overdue days first.
 const dayOf = (x: { date: string | null; deadline: string | null }) => x.date ?? x.deadline ?? '';
@@ -43,12 +49,13 @@ const empty: Record<Tab, string> = {
   scheduled: 'Nothing scheduled for later.',
   open: 'No open tasks.',
   board: '',
+  week: '',
   stale: '',
   checklists: '',
   completed: 'Nothing completed yet.',
 };
 ---
-<Base title="Tasks" activeTypeId={typeId ?? undefined} wide={tab === 'board'}>
+<Base title="Tasks" activeTypeId={typeId ?? undefined} wide={tab === 'board' || tab === 'week'}>
   <h1 class="text-3xl font-bold tracking-tight md:text-4xl">Tasks</h1>
   {!typeId ? (
     <p class="mt-4 text-muted">The Task type is off in this workspace. Turn it on in <a href="/types" class="underline underline-offset-2">Types</a>.</p>
@@ -82,6 +89,20 @@ const empty: Record<Tab, string> = {
       {notice && <p role="status" class="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">{notice}</p>}
 
       {tab === 'board' && board && <TaskBoard columns={board} today={today} />}
+      {tab === 'week' && plan && (
+        <>
+          <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm font-semibold">Week {weekNumber(planMonday)} · {new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${planMonday}T00:00:00Z`))} – {new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${addDays(planMonday, 6)}T00:00:00Z`))}</p>
+            <div class="flex items-center gap-1.5">
+              <a href={`/tasks?tab=week&week=${addDays(planMonday, -7)}`} class="btn px-2" aria-label="Previous week" data-prev><Icon name="chevron-left" size={16} /></a>
+              {planMonday !== mondayOf(today) && <a href="/tasks?tab=week" class="btn">This week</a>}
+              <a href={`/tasks?tab=week&week=${addDays(planMonday, 7)}`} class="btn px-2" aria-label="Next week" data-next><Icon name="chevron-right" size={16} /></a>
+            </div>
+          </div>
+          <WeekPlanner monday={planMonday} today={today} planned={plan.planned} unplanned={plan.unplanned} earlier={plan.earlier}
+            dayMinutes={settings.day_hours * 60} typeId={typeId!} ws={ws.id} />
+        </>
+      )}
       {tab === 'today' && <TaskList today={today} always heading="" groups={[{ key: 'today', label: 'Today', items: t!.today }]}
         capacity={{ planned: t!.today.filter((x) => x.date === today).reduce((n, x) => n + (x.estimate ?? 0), 0), day: settings.day_hours * 60 }} />}
       {tab === 'inbox' && <TaskList today={today} always heading="" groups={[{ key: 'inbox', label: 'Inbox', items: t!.inbox }]} />}

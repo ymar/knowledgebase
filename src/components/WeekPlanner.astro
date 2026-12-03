@@ -1,0 +1,258 @@
+---
+/**
+ * Week planner (inspired by sdras/badumching): Monday to Friday, the weekend as one column, and an
+ * Unplanned column (no date, plus open tasks left from before this week). Drag a card to another day,
+ * or use its "Move to" select; type in a column's "+ Add" to plan a task there. Each day shows its
+ * estimated hours against the work day.
+ */
+import type { TaskRow } from '../lib/db';
+import { addDays } from '../lib/format';
+import { formatMinutes } from '../lib/duration';
+
+interface Props {
+  monday: string;
+  today: string;
+  planned: TaskRow[];
+  unplanned: TaskRow[];
+  earlier: TaskRow[];
+  dayMinutes: number;
+  typeId: string;
+  ws: string;
+}
+const { monday, today, planned, unplanned, earlier, dayMinutes, typeId, ws } = Astro.props;
+const fmt = (iso: string, opt: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...opt, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+
+interface Column { key: string; label: string; short: string; sub: string; date: string | null; dates: string[]; items: TaskRow[]; today: boolean }
+const weekdays: Column[] = [0, 1, 2, 3, 4].map((i) => {
+  const date = addDays(monday, i);
+  return { key: date, label: fmt(date, { weekday: 'long' }), short: fmt(date, { weekday: 'short' }), sub: fmt(date, { day: 'numeric', month: 'short' }), date, dates: [date], items: planned.filter((t) => t.date === date), today: date === today };
+});
+const sat = addDays(monday, 5);
+const sun = addDays(monday, 6);
+const weekend: Column = {
+  key: 'weekend', label: 'Weekend', short: 'Wknd', sub: `${fmt(sat, { day: 'numeric' })}–${fmt(sun, { day: 'numeric', month: 'short' })}`,
+  // A card dropped on the weekend goes to Saturday, or Sunday once Saturday has passed.
+  date: today > sat ? sun : sat, dates: [sat, sun], items: planned.filter((t) => t.date === sat || t.date === sun), today: today === sat || today === sun,
+};
+const columns = [...weekdays, weekend];
+const load = (c: Column) => c.items.reduce((n, t) => n + (t.estimate ?? 0), 0);
+const allTargets = [...columns.map((c) => ({ value: c.date!, label: c.key === 'weekend' ? 'Weekend' : c.label })), { value: '', label: 'Unplanned' }];
+const PRIO: Record<string, string> = { High: '!!!', Medium: '!!', Low: '!' };
+---
+<div data-planner data-ws={ws} data-type={typeId} data-day-minutes={dayMinutes} class="relative mt-6 flex snap-x gap-3 overflow-x-auto pb-2">
+  {[...columns, null].map((c) => {
+    const isUnplanned = c === null;
+    const items = isUnplanned ? unplanned : c.items;
+    const minutes = isUnplanned ? 0 : load(c);
+    return (
+      <section data-plan-col={isUnplanned ? '' : c.date} data-dates={isUnplanned ? '' : c.dates.join(',')} aria-label={isUnplanned ? 'Unplanned' : `${c.label} ${c.sub}`}
+        class:list={['relative flex w-60 shrink-0 snap-start flex-col rounded-xl border p-2 xl:w-auto xl:min-w-0 xl:flex-1', !isUnplanned && c.today ? 'border-ink/30 bg-card' : 'border-line bg-panel']}>
+        <header class="mb-2 px-1.5">
+          <p class="flex items-baseline justify-between gap-2">
+            <span class:list={['truncate text-sm font-semibold', !isUnplanned && c.today && 'text-ink']}>
+              {isUnplanned ? 'Unplanned' : <><span class="2xl:hidden xl:hidden">{c.label}</span><span class="hidden xl:inline 2xl:hidden">{c.short}</span><span class="hidden 2xl:inline">{c.label}</span></>}
+            </span>
+            {!isUnplanned && <span class="shrink-0 whitespace-nowrap text-xs text-muted">{c.sub}</span>}
+          </p>
+          {!isUnplanned && (
+            <p class="mt-1 flex items-center gap-2 text-[11px] tabular-nums text-muted" data-col-load>
+              <span class="h-1 flex-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
+                <span data-load-bar class:list={['block h-full rounded-full', minutes > dayMinutes ? 'bg-red-500' : 'bg-ink/40']} style={`width:${Math.min(100, Math.round((minutes / dayMinutes) * 100))}%`}></span>
+              </span>
+              <span data-load-text class:list={[minutes > dayMinutes && 'text-red-600']}>{minutes ? `${formatMinutes(minutes)}/${formatMinutes(dayMinutes)}` : ''}</span>
+            </p>
+          )}
+        </header>
+        <ul data-plan-cards class="flex min-h-16 flex-1 flex-col gap-1.5">
+          {items.map((t) => (
+            <li draggable="true" data-plan-card={t.id} data-estimate={t.estimate ?? 0} data-done={t.done ? 'true' : 'false'}
+              class="group relative cursor-grab rounded-lg border border-line bg-card px-2 py-1.5 shadow-xs active:cursor-grabbing">
+              <div class="flex items-start gap-2">
+                <button type="button" role="checkbox" aria-checked={t.done ? 'true' : 'false'} aria-label={`Done: ${t.title}`} data-plan-toggle
+                  class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-ink/30 text-primary-ink aria-checked:border-primary aria-checked:bg-primary">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="plan-check"><path d="M20 6 9 17l-5-5" /></svg>
+                </button>
+                <a href={`/o/${t.id}`} class="min-w-0 flex-1 break-words text-sm leading-snug hover:underline" data-plan-title>
+                  {t.priority && <span class="mr-1 text-xs font-bold text-amber-600">{PRIO[t.priority]}</span>}{t.title || 'Untitled'}
+                </a>
+              </div>
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 pl-6 text-[11px] text-muted">
+                {t.time && <span class="tabular-nums">{t.time}</span>}
+                {t.estimate ? <span class="rounded bg-panel px-1 tabular-nums">{formatMinutes(t.estimate)}</span> : null}
+                {t.postponed >= 2 && !t.done && <span class="text-amber-700" title={`Pushed ${t.postponed} times`}>↷{t.postponed}</span>}
+                {t.repeat && <span title={`Repeats ${t.repeat.toLowerCase()}`}>↻</span>}
+                <label class="sr-only" for={`mv-${t.id}`}>Move {t.title} to</label>
+                <select id={`mv-${t.id}`} data-plan-move class="ml-auto w-auto max-w-[5.5rem] cursor-pointer appearance-none truncate rounded bg-transparent px-1 py-0 text-right text-[11px] text-muted hover:bg-hover focus:ring-1 focus:ring-line md:opacity-0 md:focus:opacity-100 md:group-hover:opacity-100" title="Move to another day">
+                  {allTargets.map((o) => <option value={o.value} selected={isUnplanned ? o.value === '' : c!.dates.includes(t.date ?? '') && o.value === c!.date}>{o.label}</option>)}
+                </select>
+              </div>
+            </li>
+          ))}
+        </ul>
+        {isUnplanned && earlier.length > 0 && (
+          <div class="mt-3 border-t border-line pt-2" data-earlier>
+            <p class="mb-1.5 px-1.5 text-[11px] font-medium uppercase tracking-wider text-muted">From before this week</p>
+            <ul data-plan-cards class="flex flex-col gap-1.5">
+              {earlier.map((t) => (
+                <li draggable="true" data-plan-card={t.id} data-estimate={t.estimate ?? 0} data-done="false"
+                  class="group relative cursor-grab rounded-lg border border-dashed border-line bg-card px-2 py-1.5">
+                  <div class="flex items-start gap-2">
+                    <button type="button" role="checkbox" aria-checked="false" aria-label={`Done: ${t.title}`} data-plan-toggle
+                      class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-ink/30 text-primary-ink aria-checked:border-primary aria-checked:bg-primary">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="plan-check"><path d="M20 6 9 17l-5-5" /></svg>
+                    </button>
+                    <a href={`/o/${t.id}`} class="min-w-0 flex-1 break-words text-sm leading-snug hover:underline" data-plan-title>{t.title || 'Untitled'}</a>
+                  </div>
+                  <div class="mt-1 flex items-center gap-1.5 pl-6 text-[11px] text-muted">
+                    <span class="text-red-600">{fmt(t.date!, { day: 'numeric', month: 'short' })}</span>
+                    {t.estimate ? <span class="rounded bg-panel px-1 tabular-nums">{formatMinutes(t.estimate)}</span> : null}
+                    <label class="sr-only" for={`mv-${t.id}`}>Move {t.title} to</label>
+                    <select id={`mv-${t.id}`} data-plan-move class="ml-auto w-auto max-w-[5.5rem] cursor-pointer appearance-none truncate rounded bg-transparent px-1 py-0 text-right text-[11px] text-muted hover:bg-hover focus:ring-1 focus:ring-line" title="Move to another day">
+                      <option value="__keep" selected>Move to…</option>
+                      {allTargets.map((o) => <option value={o.value}>{o.label}</option>)}
+                    </select>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <form data-plan-add class="relative mt-2">
+          <label class="sr-only" for={`add-${isUnplanned ? 'unplanned' : c.date}`}>Add a task to {isUnplanned ? 'Unplanned' : c.label}</label>
+          <input id={`add-${isUnplanned ? 'unplanned' : c.date}`} name="title" autocomplete="off" placeholder="+ Add"
+            class="w-full rounded-md bg-transparent px-1.5 py-1 text-sm text-muted placeholder:text-muted focus:bg-card focus:text-ink focus:outline-none focus:ring-1 focus:ring-line" />
+        </form>
+      </section>
+    );
+  })}
+</div>
+
+<style is:global>
+  [data-plan-card][data-done='true'] [data-plan-title] { text-decoration: line-through; color: var(--muted); }
+  [data-plan-card] .plan-check { opacity: 0; }
+  [data-plan-card][data-done='true'] .plan-check { opacity: 1; }
+</style>
+
+<script>
+  import { formatMinutes } from '../lib/duration';
+
+  document.querySelectorAll<HTMLElement>('[data-planner]').forEach((board) => {
+    const dayMinutes = Number(board.dataset.dayMinutes);
+    const colOf = (date: string | null) =>
+      [...board.querySelectorAll<HTMLElement>('[data-plan-col]')].find((c) => (date ? (c.dataset.dates ?? '').split(',').includes(date) : c.dataset.planCol === ''));
+
+    // Recount each day's estimated hours after a move or a tick.
+    const recount = () => board.querySelectorAll<HTMLElement>('[data-plan-col]').forEach((col) => {
+      const text = col.querySelector<HTMLElement>('[data-load-text]');
+      const bar = col.querySelector<HTMLElement>('[data-load-bar]');
+      if (!text || !bar) return;
+      const min = [...col.querySelectorAll<HTMLElement>(':scope > [data-plan-cards] > [data-plan-card]')].reduce((n, c) => n + Number(c.dataset.estimate || 0), 0);
+      text.textContent = min ? `${formatMinutes(min)}/${formatMinutes(dayMinutes)}` : '';
+      text.classList.toggle('text-red-600', min > dayMinutes);
+      bar.style.width = `${Math.min(100, Math.round((min / dayMinutes) * 100))}%`;
+      bar.classList.toggle('bg-red-500', min > dayMinutes);
+      bar.classList.toggle('bg-ink/40', min <= dayMinutes);
+    });
+
+    const move = async (card: HTMLElement, date: string | null) => {
+      const from = card.parentElement!;
+      const target = colOf(date)?.querySelector(':scope > [data-plan-cards]');
+      if (!target || target === from) return;
+      target.appendChild(card as unknown as Node);
+      card.classList.remove('border-dashed');
+      const select = card.querySelector('[data-plan-move]') as unknown as { value: string } | null;
+      if (select) select.value = date ?? '';
+      recount();
+      const res = await fetch('/api/tasks/move', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: card.dataset.planCard, date }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        from.appendChild(card as unknown as Node);
+        recount();
+      }
+    };
+
+    // Drag and drop between days.
+    let dragged: HTMLElement | null = null;
+    board.addEventListener('dragstart', (e) => {
+      dragged = (e.target as HTMLElement).closest('[data-plan-card]');
+      dragged?.classList.add('opacity-50');
+    });
+    board.addEventListener('dragend', () => {
+      dragged?.classList.remove('opacity-50');
+      board.querySelectorAll('[data-plan-col]').forEach((c) => c.classList.remove('ring-2', 'ring-ink/20'));
+    });
+    board.addEventListener('dragover', (e) => {
+      const col = (e.target as HTMLElement).closest('[data-plan-col]');
+      if (!col || !dragged) return;
+      e.preventDefault();
+      board.querySelectorAll('[data-plan-col]').forEach((c) => c.classList.toggle('ring-2', c === col));
+      col.classList.add('ring-ink/20');
+    });
+    board.addEventListener('drop', (e) => {
+      const col = (e.target as HTMLElement).closest<HTMLElement>('[data-plan-col]');
+      if (!col || !dragged) return;
+      e.preventDefault();
+      void move(dragged, col.dataset.planCol || null);
+    });
+
+    // The per-card select (keyboard and phones).
+    board.addEventListener('change', (e) => {
+      const sel = (e.target as HTMLElement).closest('[data-plan-move]') as unknown as { value: string; closest: (s: string) => HTMLElement | null } | null;
+      if (!sel || sel.value === '__keep') return;
+      const card = sel.closest('[data-plan-card]');
+      if (card) void move(card, sel.value || null);
+    });
+
+    // Tick in place.
+    board.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-plan-toggle]');
+      const card = btn?.closest<HTMLElement>('[data-plan-card]');
+      if (!btn || !card) return;
+      const next = card.dataset.done !== 'true';
+      const set = (v: boolean) => { card.dataset.done = String(v); btn.setAttribute('aria-checked', String(v)); };
+      set(next);
+      const res = await fetch(`/api/objects/${card.dataset.planCard}/done`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ value: next }),
+      }).catch(() => null);
+      if (!res?.ok) return set(!next);
+      const r = (await res.json()) as { done: boolean; date: string | null };
+      // A repeating task moved on instead of closing: show it where it went.
+      if (next && !r.done) location.reload();
+      else document.dispatchEvent(new CustomEvent('kb:task-ticked'));
+    });
+
+    // "+ Add" in a column: plan a task on that day (the title may hold "!!", "2h", "2pm").
+    board.querySelectorAll<HTMLFormElement>('[data-plan-add]').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = form.querySelector('input')!;
+        const title = input.value.trim();
+        if (!title) return;
+        const col = form.closest<HTMLElement>('[data-plan-col]')!;
+        input.disabled = true;
+        const res = await fetch('/api/objects', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ typeId: board.dataset.type, title, workspaceId: board.dataset.ws, date: col.dataset.planCol || undefined }),
+        }).catch(() => null);
+        if (res?.ok) {
+          try { sessionStorage.setItem('kb-plan-focus', input.id); } catch { /* storage off: no refocus */ }
+          location.reload();
+        } else input.disabled = false;
+      });
+    });
+    // Back in the column you were adding to, ready for the next one.
+    try {
+      const again = sessionStorage.getItem('kb-plan-focus');
+      if (again) {
+        sessionStorage.removeItem('kb-plan-focus');
+        document.getElementById(again)?.focus();
+      }
+    } catch { /* storage off */ }
+  });
+</script>

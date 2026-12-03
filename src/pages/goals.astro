@@ -8,9 +8,9 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import TypeTile from '../components/TypeTile.astro';
-import { goalTypeFor, getTypeById } from '../lib/db';
+import { goalTypeFor, getTypeById, pastWeeks } from '../lib/db';
 import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
-import { buildWeek, isOpenGoal, mondayOf } from '../lib/goal-week';
+import { buildWeek, isOpenGoal, mondayOf, weekNumber } from '../lib/goal-week';
 import { formatMinutes } from '../lib/duration';
 
 const ws = Astro.locals.workspace.id;
@@ -22,6 +22,10 @@ const weekParam = Astro.url.searchParams.get('week') ?? '';
 const monday = mondayOf(isIsoDay(weekParam) ? weekParam : today);
 const thisMonday = mondayOf(today);
 const plan = typeId ? await buildWeek(ws, monday) : null;
+const past = typeId ? await pastWeeks(ws, monday, 8) : [];
+// This week's tasks in numbers (planned or finished in it).
+const weekTasks = plan ? [...new Map([...plan.meta.flatMap((m) => m.tasks), ...Object.values(plan.tasksByWeekly).flat(), ...plan.unlinked].map((t) => [t.id, t])).values()] : [];
+const doneCount = weekTasks.filter((t) => t.done).length;
 const notice = Astro.url.searchParams.get('notice');
 const back = `${Astro.url.pathname}${Astro.url.search.replace(/([?&])notice=[^&]*/, '$1').replace(/[?&]$/, '')}`;
 
@@ -79,7 +83,12 @@ const goalColor = goalType?.color ?? '#d97706';
           onchange="this.form.requestSubmit()" />
       </form>
 
-      <dl class="mt-4 grid grid-cols-3 gap-2 text-center" aria-label="This week in numbers">
+      <dl class="mt-4 grid grid-cols-2 gap-2 text-center sm:grid-cols-4" aria-label="This week in numbers">
+        <div class="rounded-xl border border-line bg-card px-3 py-2.5">
+          <dt class="text-xs text-muted">Tasks done</dt>
+          <dd class="text-xl font-bold tabular-nums" data-done-count>{doneCount}</dd>
+          <dd class="text-[11px] text-muted">{weekTasks.length - doneCount} still open</dd>
+        </div>
         <div class="rounded-xl border border-line bg-card px-3 py-2.5">
           <dt class="text-xs text-muted">On a goal</dt>
           <dd class="text-xl font-bold tabular-nums" data-alignment>{pct === null ? '–' : `${pct}%`}</dd>
@@ -208,6 +217,24 @@ const goalColor = goalType?.color ?? '#d97706';
               {plan.reviewed ? 'Week reviewed' : 'Mark week reviewed'}
             </button>
           </form>
+        )}
+        {past.length > 0 && (
+          <section class="mt-10" aria-labelledby="past-h">
+            <h2 id="past-h" class="eyebrow mb-3">Past weeks</h2>
+            <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card" data-past-weeks>
+              {past.map((w) => (
+                <li>
+                  <a href={`/goals?week=${w.monday}`} class="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-hover">
+                    <span class="w-16 shrink-0 text-muted">Week {weekNumber(w.monday)}</span>
+                    <span class="min-w-0 flex-1 truncate">{fmt(w.monday, { day: 'numeric', month: 'short' })} – {fmt(addDays(w.monday, 6), { day: 'numeric', month: 'short' })}</span>
+                    <span class="shrink-0 text-xs tabular-nums text-muted">{w.done} done</span>
+                    {w.weeklyTotal > 0 && <span class="shrink-0 text-xs tabular-nums text-muted">{w.weeklyAchieved}/{w.weeklyTotal} goals</span>}
+                    <span class:list={['w-16 shrink-0 text-right text-xs', w.reviewed ? 'text-emerald-600' : 'text-muted/60']}>{w.reviewed ? '✓ reviewed' : 'not reviewed'}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <p class="mt-6 text-xs text-muted">
           Link a task to a goal through its Context: open a goal and use its Tasks section, or add the goal under Context on the task.

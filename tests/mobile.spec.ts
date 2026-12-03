@@ -2,7 +2,7 @@ import { test, expect, isoDay } from './helpers';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-for (const path of ['/', '/tasks', '/tasks?tab=board', `/calendar?view=week&d=${isoDay()}`, `/calendar?view=month&d=${isoDay()}`,
+for (const path of ['/', '/tasks', '/tasks?tab=board', '/tasks?tab=week', '/tasks?tab=stale', '/goals', '/workspaces', `/calendar?view=week&d=${isoDay()}`, `/calendar?view=month&d=${isoDay()}`,
   '/t/project', '/t/project?view=table', '/t/project?view=board', '/types', '/trash']) {
   test(`no horizontal overflow at 390px: ${path}`, async ({ page }) => {
     await page.goto(path);

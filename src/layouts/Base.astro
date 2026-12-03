@@ -3,7 +3,7 @@ import '../styles/global.css';
 import Icon from '../components/Icon.astro';
 import TypeTile from '../components/TypeTile.astro';
 import CommandPalette from '../components/react/CommandPalette';
-import { listTypes, countByType, listPinned, isTaskType, isGoalType } from '../lib/db';
+import { ACCENTS, getWorkspaceSettings, listTypes, countByType, listPinned, isTaskType, isGoalType } from '../lib/db';
 import { dayLabel } from '../lib/format';
 
 interface Props { title?: string; activeTypeId?: string; activeObjectId?: string; home?: boolean; wide?: boolean }
@@ -12,7 +12,14 @@ const ws = Astro.locals.workspace;
 // 'light' | 'dark' forces a theme; anything else follows the system. A cookie, so the server renders it without a flash.
 const themeCookie = Astro.cookies.get('theme')?.value;
 const theme = themeCookie === 'light' || themeCookie === 'dark' ? themeCookie : undefined;
-const [types, counts, pinned] = await Promise.all([listTypes(ws.id), countByType(ws.id), listPinned(ws.id)]);
+const [types, counts, pinned, wsSettings] = await Promise.all([listTypes(ws.id), countByType(ws.id), listPinned(ws.id), getWorkspaceSettings(ws.id)]);
+// The workspace's accent replaces the near-black primary (buttons, today, checks) in both themes.
+const accent = wsSettings.accent !== 'ink' ? ACCENTS[wsSettings.accent] : null;
+const accentCss = accent
+  ? `:root{--primary:${accent.light}!important;--primary-ink:#ffffff!important}` +
+    `@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--primary:${accent.dark}!important;--primary-ink:#1c1917!important}}` +
+    `:root[data-theme="dark"]{--primary:${accent.dark}!important;--primary-ink:#1c1917!important}`
+  : '';
 // Tasks get their own entry at the top, like Capacities; the Task type leaves the types list.
 const taskType = types.find((t) => isTaskType(t.id));
 const goalType = types.find((t) => isGoalType(t.id));
@@ -37,6 +44,7 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
     <title>{title === 'KB' ? 'KB' : `${title} · KB`}</title>
+      {accentCss && <style set:html={accentCss} data-accent={wsSettings.accent}></style>}
   </head>
   <body class="min-h-screen antialiased">
     <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-ink">Skip to content</a>
@@ -231,6 +239,22 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
         if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
         const f = document.querySelector('[data-new-object]');
         if (f) { e.preventDefault(); f.focus(); }
+      });
+    </script>
+      <div data-celebrate hidden role="status" aria-live="polite"
+      class="pointer-events-none fixed inset-x-0 bottom-8 z-50 flex justify-center px-4">
+      <p class="celebrate-card rounded-2xl border border-line bg-card px-5 py-3 text-sm font-medium shadow-lg">Everything for today is done. Nice work.</p>
+    </div>
+    <script>
+      // A small celebration when the last open task of today is ticked (TaskList / week planner send kb:all-done).
+      document.addEventListener('kb:all-done', () => {
+        const el = document.querySelector<HTMLElement>('[data-celebrate]');
+        if (!el) return;
+        el.hidden = false;
+        el.classList.remove('celebrating');
+        void el.offsetWidth;
+        el.classList.add('celebrating');
+        setTimeout(() => { el.hidden = true; }, 3200);
       });
     </script>
   </body>

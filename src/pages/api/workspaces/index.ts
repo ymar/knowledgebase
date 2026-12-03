@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { createWorkspace, setDayHours, updateWorkspace } from '../../../lib/db';
+import { createWorkspace, setAccent, setDayHours, updateWorkspace } from '../../../lib/db';
 import { TYPE_COLORS } from '../../../lib/icons';
 import { newId } from '../../../lib/ulid';
 import { setWorkspaceCookie } from '../../../lib/workspace';
@@ -18,6 +18,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, redirect }) => 
     await updateWorkspace(id, name, color);
     const hours = Number(String(form.get('day_hours') ?? '').replace(',', '.'));
     if (form.has('day_hours') && hours > 0 && hours <= 24) await setDayHours(id, hours);
+    if (form.has('accent')) await setAccent(id, String(form.get('accent')));
     return redirect(`/workspaces?notice=${encodeURIComponent('Saved.')}`, 303);
   }
   const newWs = newId();

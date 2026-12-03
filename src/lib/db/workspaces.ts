@@ -49,11 +49,23 @@ export async function updateWorkspace(id: string, name: string, color: string): 
   await db().prepare('UPDATE workspaces SET name = ?, color = ? WHERE id = ?').bind(name, color, id).run();
 }
 
+/** Accent presets: [light, dark] primary colors. 'ink' is the default near-black (near-white in dark). */
+export const ACCENTS: Record<string, { label: string; light: string; dark: string }> = {
+  ink: { label: 'Ink', light: '#1c1917', dark: '#f5f5f4' },
+  amber: { label: 'Amber', light: '#b45309', dark: '#f59e0b' },
+  blue: { label: 'Blue', light: '#1d4ed8', dark: '#60a5fa' },
+  green: { label: 'Green', light: '#047857', dark: '#34d399' },
+  rose: { label: 'Rose', light: '#be123c', dark: '#fb7185' },
+  violet: { label: 'Violet', light: '#6d28d9', dark: '#a78bfa' },
+};
+
 export interface WorkspaceSettings {
   /** Hours of work a day holds, for the capacity readouts. */
   day_hours: number;
+  /** A key of ACCENTS. */
+  accent: string;
 }
-const DEFAULT_SETTINGS: WorkspaceSettings = { day_hours: 8 };
+const DEFAULT_SETTINGS: WorkspaceSettings = { day_hours: 8, accent: 'ink' };
 
 /** A workspace's settings (migration 0018). Before that migration runs, the defaults. */
 export async function getWorkspaceSettings(ws: string): Promise<WorkspaceSettings> {
@@ -61,7 +73,10 @@ export async function getWorkspaceSettings(ws: string): Promise<WorkspaceSetting
     const r = await db().prepare('SELECT settings FROM workspaces WHERE id = ?').bind(ws).first<{ settings: string }>();
     const s = r ? (JSON.parse(r.settings) as Partial<WorkspaceSettings>) : {};
     const hours = Number(s.day_hours);
-    return { ...DEFAULT_SETTINGS, day_hours: Number.isFinite(hours) && hours > 0 && hours <= 24 ? hours : DEFAULT_SETTINGS.day_hours };
+    return {
+      day_hours: Number.isFinite(hours) && hours > 0 && hours <= 24 ? hours : DEFAULT_SETTINGS.day_hours,
+      accent: typeof s.accent === 'string' && ACCENTS[s.accent] ? s.accent : DEFAULT_SETTINGS.accent,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -73,5 +88,14 @@ export async function setDayHours(ws: string, hours: number): Promise<void> {
     await db().prepare("UPDATE workspaces SET settings = json_set(settings, '$.day_hours', ?) WHERE id = ?").bind(hours, ws).run();
   } catch {
     /* before migration 0018 there is no settings column; nothing to save into */
+  }
+}
+
+export async function setAccent(ws: string, accent: string): Promise<void> {
+  if (!ACCENTS[accent]) return;
+  try {
+    await db().prepare("UPDATE workspaces SET settings = json_set(settings, '$.accent', ?) WHERE id = ?").bind(accent, ws).run();
+  } catch {
+    /* before migration 0018 */
   }
 }

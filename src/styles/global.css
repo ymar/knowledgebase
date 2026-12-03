@@ -159,3 +159,12 @@ kbd { @apply rounded border border-line bg-card px-1.5 py-0.5 font-sans text-[11
 @media (max-width: 639px) {
   .bn-block:has(> .react-renderer > .bn-block-content[data-content-type='columns']) > .bn-block-group { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* The "all done for today" note: a short rise, nothing when motion is reduced. */
+.celebrating .celebrate-card { animation: kb-rise 3.2s ease both; }
+@keyframes kb-rise {
+  0% { opacity: 0; transform: translateY(12px) scale(.96); }
+  12%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) { .celebrating .celebrate-card { animation: none; } }

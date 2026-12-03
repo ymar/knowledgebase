@@ -9,14 +9,24 @@ const addDays = (s: string, n: number) => {
   return iso(x);
 };
 
-export const REPEATS = ['Daily', 'Weekdays', 'Weekly', 'Monthly', 'Yearly'] as const;
+export const REPEATS = ['Daily', 'Weekdays', 'Chosen days', 'Weekly', 'Monthly', 'Yearly'] as const;
+/** "Repeat on" values for "Chosen days", Monday first; index = (UTC weekday + 6) % 7. */
+export const REPEAT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 /**
  * Next occurrence after `from` for a repeat rule. Monthly/yearly keep the day of
  * month of `anchor` (clamped to the month's length, e.g. 31 Jan -> 28 Feb).
  */
-export function nextOccurrence(from: string, repeat: string, anchor = from): string {
+export function nextOccurrence(from: string, repeat: string, anchor = from, days: readonly string[] = []): string {
   switch (repeat) {
+    case 'Chosen days': {
+      // The next day after `from` that is one of the chosen weekdays; with none chosen, weekly.
+      const want = new Set(days.filter((x) => (REPEAT_DAYS as readonly string[]).includes(x)));
+      if (!want.size) return addDays(from, 7);
+      let n = addDays(from, 1);
+      for (let i = 0; i < 7 && !want.has(REPEAT_DAYS[(d(n).getUTCDay() + 6) % 7]); i++) n = addDays(n, 1);
+      return n;
+    }
     case 'Daily':
       return addDays(from, 1);
     case 'Weekdays': {
@@ -44,10 +54,10 @@ export function nextOccurrence(from: string, repeat: string, anchor = from): str
  * Where a recurring task goes when ticked. "Schedule" keeps the rhythm (next slot after
  * the planned date, skipping slots already in the past); "Completion" counts from today.
  */
-export function nextDateOnComplete(date: string | null, repeat: string, repeatFrom: string | null, today: string): string {
-  if (repeatFrom === 'Completion' || !date) return nextOccurrence(today, repeat, date ?? today);
-  let next = nextOccurrence(date, repeat, date);
-  for (let i = 0; i < 1000 && next <= today; i++) next = nextOccurrence(next, repeat, date);
+export function nextDateOnComplete(date: string | null, repeat: string, repeatFrom: string | null, today: string, days: readonly string[] = []): string {
+  if (repeatFrom === 'Completion' || !date) return nextOccurrence(today, repeat, date ?? today, days);
+  let next = nextOccurrence(date, repeat, date, days);
+  for (let i = 0; i < 1000 && next <= today; i++) next = nextOccurrence(next, repeat, date, days);
   return next;
 }
 

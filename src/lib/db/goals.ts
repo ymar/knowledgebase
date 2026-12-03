@@ -132,3 +132,43 @@ export async function setWeekReviewed(ws: string, monday: string, reviewed: bool
     : db().prepare("UPDATE objects SET properties = json_remove(properties, '$.week_reviewed_at') WHERE id = ?").bind(id);
   await stmt.run();
 }
+
+export interface PastWeek {
+  monday: string;
+  done: number;
+  weeklyTotal: number;
+  weeklyAchieved: number;
+  reviewed: boolean;
+}
+
+/** The `count` weeks before `monday`, newest first: tasks finished, weekly goals achieved, reviewed or not. */
+export async function pastWeeks(ws: string, monday: string, count = 8): Promise<PastWeek[]> {
+  const mondays = Array.from({ length: count }, (_, i) => new Date(Date.parse(`${monday}T00:00:00Z`) - (i + 1) * 7 * 86_400_000).toISOString().slice(0, 10));
+  const from = mondays[mondays.length - 1];
+  const d = db();
+  const [done, weekly, reviewed] = await d.batch([
+    // Monday of the week each task was finished in (done_at), counted.
+    d.prepare(`SELECT date(json_extract(o.properties, '$.done_at'), '-' || ((CAST(strftime('%w', json_extract(o.properties, '$.done_at')) AS INTEGER) + 6) % 7) || ' days') AS week, COUNT(*) AS n
+               FROM objects o WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+                 AND json_extract(o.properties, '$.done_at') >= ? AND json_extract(o.properties, '$.done_at') < ?
+               GROUP BY week`).bind(ws, from, monday),
+    d.prepare(`SELECT json_extract(o.properties, '$.week') AS week, COUNT(*) AS total,
+                      SUM(json_extract(o.properties, '$.status') = 'Achieved') AS achieved
+               FROM objects o WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${GOAL_TYPE_SQL}
+                 AND json_extract(o.properties, '$.week') >= ? AND json_extract(o.properties, '$.week') < ?
+                 AND COALESCE(json_extract(o.properties, '$.status'), '') != 'Dropped'
+               GROUP BY week`).bind(ws, from, monday),
+    d.prepare(`SELECT title FROM objects WHERE workspace_id = ? AND type_id = 'type_day' AND deleted_at IS NULL
+                 AND title >= ? AND title < ? AND json_extract(properties, '$.week_reviewed_at') IS NOT NULL`).bind(ws, from, monday),
+  ]);
+  const doneBy = new Map((done.results as { week: string; n: number }[]).map((r) => [r.week, r.n]));
+  const weeklyBy = new Map((weekly.results as { week: string; total: number; achieved: number }[]).map((r) => [r.week, r]));
+  const reviewedSet = new Set((reviewed.results as { title: string }[]).map((r) => r.title));
+  return mondays.map((m) => ({
+    monday: m,
+    done: doneBy.get(m) ?? 0,
+    weeklyTotal: weeklyBy.get(m)?.total ?? 0,
+    weeklyAchieved: weeklyBy.get(m)?.achieved ?? 0,
+    reviewed: reviewedSet.has(m),
+  }));
+}
