@@ -11,13 +11,13 @@ import TaskList from '../../components/TaskList.astro';
 import TaskBoard from '../../components/TaskBoard.astro';
 import { requestTimeZone, todayIn } from '../../lib/format';
 import {
-  allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
+  getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
 } from '../../lib/db';
 import { editorProps } from '../../lib/editor-props';
 import { isTaskType } from '../../lib/db/tasks';
 import { unlinkedMentions } from '../../lib/unlinked';
 import { setWorkspaceCookie } from '../../lib/workspace';
-import type { ObjectSummary } from '../../lib/schema';
+import { relationIds, type ObjectSummary } from '../../lib/schema';
 
 const object = await getObject(Astro.params.id!);
 if (!object) return new Response('Not found', { status: 404 });
@@ -40,15 +40,17 @@ const type = (await getTypeById(object.type_id))!;
 const isTag = type.id === 'type_tag';
 
 const relationOptions: Record<string, ObjectSummary[]> = {};
+const relationTypes: Record<string, string> = {};
+// The objects already linked, so their chips always render (and survive the next save), however old they are.
+const linkedNow = await getSummaries(type.properties.filter((d) => d.kind === 'relation').flatMap((d) => relationIds(object.properties[d.key])));
 for (const d of type.properties) {
   if (d.kind !== 'relation') continue;
-  if (!d.target) {
-    // "Any type" relation (e.g. a task's Context): offer the workspace's recent objects.
-    relationOptions[d.key] = (await listRecent(object.workspace_id, 300)).filter((o) => o.type_id !== 'type_day');
-    continue;
-  }
-  const target = await getTypeBySlug(d.target);
-  if (target) relationOptions[d.key] = await listObjectsByType(object.workspace_id, target.id, 200);
+  const target = d.target ? await getTypeBySlug(d.target) : null;
+  relationTypes[d.key] = target?.id ?? '';
+  // Multi relations search as you type (any number of objects); single ones keep a short list.
+  const base = d.multiple ? [] : target ? await listObjectsByType(object.workspace_id, target.id, 200) : (await listRecent(object.workspace_id, 300)).filter((o) => o.type_id !== 'type_day');
+  const current = relationIds(object.properties[d.key]).map((id) => linkedNow[id]).filter((o): o is ObjectSummary => !!o);
+  relationOptions[d.key] = [...current.filter((c) => !base.some((b) => b.id === c.id)), ...base];
 }
 // Tasks that have this object as Context (not on tasks themselves).
 const today = todayIn(requestTimeZone(Astro.request));
@@ -229,7 +231,7 @@ import { isWeblinkType } from '../../lib/db/weblinks';
 
   {type.properties.length > 0 && (
     <div class="mt-6">
-      <PropertyForm object={object} defs={type.properties} relationOptions={relationOptions} />
+      <PropertyForm object={object} defs={type.properties} relationOptions={relationOptions} relationTypes={relationTypes} />
     </div>
   )}
 
@@ -277,6 +279,17 @@ import { isWeblinkType } from '../../lib/db/weblinks';
         <input type="hidden" name="back" value={`/o/${object.id}`} />
         <input name="title" required autocomplete="off" placeholder="New task for this… (try “!! friday”)" aria-label="New task for this object" class="field flex-1 py-1.5 text-sm" />
         <button class="btn py-1.5" type="submit">Add</button>
+      </form>
+      <form method="post" data-link-task class="mt-2 flex items-center gap-2 text-sm"
+        data-ws={object.workspace_id} data-task-type={taskTypeId} data-linked={contextTasks.map((t) => t.id).join(',')}>
+        <input type="hidden" name="_action" value="add-context" />
+        <input type="hidden" name="objectId" value={object.id} />
+        <input type="hidden" name="back" value={`/o/${object.id}`} />
+        <Icon name="link" size={14} class="shrink-0 text-muted" />
+        <span class="min-w-0 flex-1">
+          <input id="link-task" aria-label="Link an existing task" placeholder="Link an existing task…"
+            class="w-full rounded-md bg-transparent px-1.5 py-1 text-sm text-muted placeholder:text-muted focus:bg-card focus:text-ink focus:outline-none focus:ring-1 focus:ring-line" />
+        </span>
       </form>
     </section>
   )}
@@ -356,5 +369,23 @@ import { isWeblinkType } from '../../lib/db/weblinks';
     const menu = document.getElementById('type-menu');
     addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.open = false; });
     addEventListener('click', (e) => { if (!menu.contains(e.target)) menu.open = false; });
+  </script>
+  <script>
+    import { attachObjectSearch } from '../../scripts/object-search';
+    const form = document.querySelector<HTMLFormElement>('[data-link-task]');
+    const input = form?.querySelector<HTMLInputElement>('#link-task');
+    if (form && input) {
+      const linked = new Set((form.dataset.linked ?? '').split(',').filter(Boolean));
+      attachObjectSearch(input, {
+        ws: form.dataset.ws!,
+        typeId: form.dataset.taskType,
+        exclude: () => linked,
+        // Picking a task adds this page to that task's Context.
+        onPick: (hit) => {
+          form.action = `/api/objects/${hit.id}`;
+          form.submit();
+        },
+      });
+    }
   </script>
 </Base>

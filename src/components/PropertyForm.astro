@@ -5,8 +5,10 @@ interface Props {
   object: ObjectRow;
   defs: PropertyDef[];
   relationOptions: Record<string, ObjectSummary[]>;
+  /** Per relation key: the target type id ('' = any type), for the search picker. */
+  relationTypes?: Record<string, string>;
 }
-const { object, defs, relationOptions } = Astro.props;
+const { object, defs, relationOptions, relationTypes = {} } = Astro.props;
 const val = (k: string) => object.properties[k] ?? '';
 const list = (k: string): string[] => relationIds(object.properties[k]);
 ---
@@ -47,12 +49,11 @@ const list = (k: string): string[] => relationIds(object.properties[k]);
                     </span>
                   );
                 })}
-                <select id={`p_${d.key}`} aria-label={`Add to ${d.label}`} class="field w-auto py-1.5 text-sm" data-add>
-                  <option value="">+ Add…</option>
-                  {(relationOptions[d.key] ?? []).filter((o) => o.id !== object.id).map((o) => (
-                    <option value={o.id} data-color={o.type_color}>{o.title || 'Untitled'}</option>
-                  ))}
-                </select>
+                <span class="inline-block">
+                  <input id={`p_${d.key}`} data-add aria-label={`Add to ${d.label}`} placeholder="+ Add…"
+                    data-ws={object.workspace_id} data-type={relationTypes[d.key] ?? ''} data-self={object.id}
+                    class="w-36 rounded-md bg-transparent px-1.5 py-1 text-sm text-muted placeholder:text-muted focus:bg-card focus:text-ink focus:outline-none focus:ring-1 focus:ring-line" />
+                </span>
               </div>
             ) : d.kind === 'select' ? (
               <select id={`p_${d.key}`} name={`p_${d.key}`} class="field">
@@ -91,36 +92,40 @@ const list = (k: string): string[] => relationIds(object.properties[k]);
 )}
 
 <script>
-  // Multi-object relations: chips with hidden inputs; "+ Add…" appends one, × removes one.
+  import { attachObjectSearch } from '../scripts/object-search';
+  // Multi-object relations: chips with hidden inputs; the search box adds one, × removes one.
   document.querySelectorAll<HTMLElement>('[data-multi-rel]').forEach((box) => {
     const name = box.dataset.multiRel!;
-    const add = box.querySelector('[data-add]') as unknown as HTMLSelectElement;
+    const input = box.querySelector<HTMLInputElement>('[data-add]')!;
     box.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('[data-remove]');
       if (btn) btn.closest('[data-chip]')?.remove();
     });
-    add.addEventListener('change', () => {
-      const opt = add.selectedOptions[0];
-      add.value = '';
-      if (!opt?.value || box.querySelector(`input[value="${CSS.escape(opt.value)}"]`)) return;
-      const chip = document.createElement('span');
-      chip.className = 'mention';
-      chip.dataset.chip = '';
-      chip.style.setProperty('--c', opt.dataset.color ?? '#78716c');
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = name;
-      input.value = opt.value;
-      const x = document.createElement('button');
-      x.type = 'button';
-      x.dataset.remove = '';
-      x.className = 'ml-0.5 text-muted hover:text-ink';
-      x.setAttribute('aria-label', `Remove ${opt.text}`);
-      x.textContent = '×';
-      chip.appendChild(input);
-      chip.appendChild(document.createTextNode(opt.text));
-      chip.appendChild(x);
-      box.insertBefore(chip, add as unknown as Node);
+    const chosen = () => new Set([...box.querySelectorAll<HTMLInputElement>(`input[type=hidden][name="${CSS.escape(name)}"]`)].map((i) => i.value).concat(input.dataset.self ?? ''));
+    attachObjectSearch(input, {
+      ws: input.dataset.ws!,
+      typeId: input.dataset.type || undefined,
+      exclude: chosen,
+      onPick: (hit) => {
+        const chip = document.createElement('span');
+        chip.className = 'mention';
+        chip.dataset.chip = '';
+        chip.style.setProperty('--c', hit.type_color);
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = name;
+        hidden.value = hit.id;
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.dataset.remove = '';
+        x.className = 'ml-0.5 text-muted hover:text-ink';
+        x.setAttribute('aria-label', `Remove ${hit.title}`);
+        x.textContent = '×';
+        chip.appendChild(hidden);
+        chip.appendChild(document.createTextNode(hit.title || 'Untitled'));
+        chip.appendChild(x);
+        box.insertBefore(chip, input.parentElement);
+      },
     });
   });
 </script>

@@ -344,7 +344,8 @@ export default function Editor(props: {
     if (!text) return;
     const s = await api<Summary>('/api/objects', {
       method: 'POST',
-      body: JSON.stringify({ typeId: props.taskTypeId, title: text, workspaceId: props.workspaceId, date: props.dayDate }),
+      // On a daily note the task is planned for that day; in any other note it's linked to that note (its Context).
+      body: JSON.stringify({ typeId: props.taskTypeId, title: text, workspaceId: props.workspaceId, date: props.dayDate, context: props.dayDate ? undefined : props.selfId ?? undefined }),
     });
     if (block.type === 'checkListItem' && (block.props as { checked?: boolean }).checked) {
       await fetch(`/api/objects/${s.id}/done`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: true }) });
@@ -354,7 +355,7 @@ export default function Editor(props: {
       type: 'paragraph',
       content: [{ type: 'mention', props: { id: s.id, title: s.title, typeId: s.type_id } }, ' '],
     } as never);
-  }, [editor, props.taskTypeId, props.workspaceId, props.dayDate]);
+  }, [editor, props.taskTypeId, props.workspaceId, props.dayDate, props.selfId]);
 
   // "() Call the bank !! friday" + Enter: the line becomes a task (like Capacities' "()").
   // A native capture listener on the wrapper, so ProseMirror never handles that Enter.

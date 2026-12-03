@@ -8,7 +8,7 @@ import { linkMention } from '../../../lib/unlinked';
 import { COVER_PRESETS, cleanEmoji } from '../../../lib/media';
 import { refreshWeblink } from '../../../lib/weblink-save';
 import { MAX_UPLOAD_BYTES, storeFile } from '../../../lib/files';
-import { TAG_TYPE_ID } from '../../../lib/schema';
+import { TAG_TYPE_ID, relationIds } from '../../../lib/schema';
 import { requestTimeZone, todayIn } from '../../../lib/format';
 
 export const POST: APIRoute = async ({ params, request, redirect }) => {
@@ -57,6 +57,19 @@ export const POST: APIRoute = async ({ params, request, redirect }) => {
     case 'refresh-link':
       if (!(await refreshWeblink(id))) return back('This object has no web address to refresh.');
       return back('Preview refreshed.');
+    case 'add-context': {
+      // Link this task to another object (its Context), e.g. "Link existing task" on a note.
+      if (!isTaskType(type.id)) return back('Only tasks have a Context.');
+      const target = await getObject(field('objectId'));
+      const to = field('back');
+      const done = (notice?: string) => redirect(`${/^\/[a-z]/.test(to) ? to : `/o/${id}`}${notice ? `?notice=${encodeURIComponent(notice)}` : ''}`, 303);
+      if (!target || target.workspace_id !== object.workspace_id || target.id === id) return done('That can’t be linked.');
+      const current = relationIds(object.properties.context);
+      if (!current.includes(target.id)) {
+        await saveProperties(id, type.properties, { ...object.properties, context: [...current, target.id] });
+      }
+      return done();
+    }
     case 'set-aliases':
       if (type.id !== 'type_day') await setAliases(id, String(form.get('aliases') ?? ''));
       break;

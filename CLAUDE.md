@@ -183,6 +183,11 @@ Do not copy Capacities assets, icons, logo or wording.
   `src/lib/db/goals.ts`. The focus line and review mark live on the Monday's daily note (`week_intention`,
   `week_reviewed_at`). Daily notes show the week's focus. Counts only: KB has no time estimates.
   New workspaces remap starter relation targets to their own slugs (`createWorkspace`).
+- Linking records to tasks (no schema; all through a task's Context): "/ Turn into task" and `()` in a note give the
+  new task that note as Context (on a daily note it gets the date instead). Multi relation fields (Context) use a
+  search picker (`src/scripts/object-search.ts`, `/api/search?type=&limit=`), not a fixed list; the page always loads
+  the titles of current values so a link to an old object can't be dropped on save. An object's Tasks section has
+  "Link existing task" (same picker over tasks), which posts the task's `add-context` action.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.
 
 ## Tests
