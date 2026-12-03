@@ -30,7 +30,7 @@ test('week planner: days, unplanned, move, add and tick', async ({ page, request
   await page.reload();
   await expect(page.locator(`[data-plan-col="${wed}"] [data-plan-card="${t.id}"]`)).toBeVisible();
   saved = page.waitForResponse((r) => r.url().includes('/api/tasks/move'));
-  await page.locator(`[data-plan-card="${t.id}"]`).dragTo(page.locator('[data-plan-col=""]'));
+  await page.locator(`[data-plan-card="${t.id}"]`).dragTo(page.locator('[data-plan-col=""]'), { targetPosition: { x: 30, y: 40 } }); // near the top: the column grows with other specs' tasks
   expect((await saved).ok()).toBeTruthy();
   await page.reload();
   await expect(page.locator(`[data-plan-col=""] [data-plan-card="${t.id}"]`)).toBeVisible();

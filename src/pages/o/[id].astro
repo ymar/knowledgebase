@@ -4,6 +4,7 @@ import PropertyForm from '../../components/PropertyForm.astro';
 import PageTools from '../../components/PageTools.astro';
 import IceboxList from '../../components/IceboxList.astro';
 import FolderContents from '../../components/FolderContents.astro';
+import PageBoard from '../../components/PageBoard.astro';
 import TaskList from '../../components/TaskList.astro';
 import SocialPage from '../../components/SocialPage.astro';
 import TypeTile from '../../components/TypeTile.astro';
@@ -18,7 +19,7 @@ import JournalEntries from '../../components/JournalEntries.astro';
 import { isIsoDay, requestTimeZone, todayIn } from '../../lib/format';
 import { mondayOf } from '../../lib/goal-week';
 import {
-  isPageType, layoutOf, pageTree, iceboxTasks, pagePosts, postInfo, journalEntries, timelineTasks, getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
+  isPageType, layoutOf, boardColumns, taskColumns, pageTree, iceboxTasks, pagePosts, postInfo, journalEntries, timelineTasks, getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
 } from '../../lib/db';
 import { editorProps } from '../../lib/editor-props';
 import { isTaskType } from '../../lib/db/tasks';
@@ -67,7 +68,9 @@ const contextTasks = isTaskType(type.id) || !taskTypeId ? [] : await tasksForObj
 // Pages: the layout decides what the page shows first. Document keeps the plain order (notes, then tasks);
 // Checklist and Board lead with the page's tasks; Timeline with the timeline; Journal with its entries.
 const pageLayout = isPageType(type.id) ? layoutOf(object.properties.layout) : null;
-const tasksTop = !!taskTypeId && (pageLayout === 'Checklist' || pageLayout === 'Board');
+const ownColumns = pageLayout === 'Board' ? boardColumns(object.properties) : null;
+const colPlacement = ownColumns && taskTypeId ? await taskColumns(object.workspace_id, object.id) : {};
+const tasksTop = !!taskTypeId && (pageLayout === 'Checklist' || (pageLayout === 'Board' && !ownColumns));
 const tasksBelow = !isTaskType(type.id) && !!taskTypeId && (pageLayout === null || pageLayout === 'Document');
 const tasksAsBoard = pageLayout === 'Board' || Astro.url.searchParams.get('tasks') === 'board';
 const tlFromParam = Astro.url.searchParams.get('from') ?? '';
@@ -284,6 +287,12 @@ import { isWeblinkType } from '../../lib/db/weblinks';
   )}
   {pageLayout === 'Folder' && <FolderContents id={object.id} ws={object.workspace_id} typeId={type.id} pages={inThisFolder} />}
   {pageLayout === 'Social' && <SocialPage pageId={object.id} ws={object.workspace_id} info={socialInfo} posts={socialPosts} />}
+  {pageLayout === 'Board' && taskTypeId && (
+    <>
+      {ownColumns && <PageBoard pageId={object.id} ws={object.workspace_id} taskTypeId={taskTypeId} columns={ownColumns} tasks={contextTasks} placement={colPlacement} today={today} />}
+      {!ownColumns && <PageBoard pageId={object.id} ws={object.workspace_id} taskTypeId={taskTypeId} columns={null} tasks={[]} placement={{}} today={today} />}
+    </>
+  )}
   {tasksTop && (
     <ContextTasks objectId={object.id} workspaceId={object.workspace_id} taskTypeId={taskTypeId!} today={today}
       contextTasks={contextTasks} contextBoard={contextBoard} tasksAsBoard={tasksAsBoard} lock />

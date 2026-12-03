@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { isPageType, layoutOf, isWeblinkType, getObject, createObject, findByTitle, findDay, getSummaries, getTypeById, isTaskType, saveProperties, typeBelongsTo } from '../../../lib/db';
+import { boardColumns, isPageType, layoutOf, isWeblinkType, getObject, createObject, findByTitle, findDay, getSummaries, getTypeById, isTaskType, saveProperties, typeBelongsTo } from '../../../lib/db';
 import { parseTaskTitle } from '../../../lib/task-logic';
 import type { PropertyValue } from '../../../lib/schema';
 import { isIsoDay, requestTimeZone, todayIn } from '../../../lib/format';
@@ -16,7 +16,7 @@ import { saveWeblink } from '../../../lib/weblink-save';
 export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const isJson = request.headers.get('content-type')?.includes('application/json');
   const input = isJson
-    ? ((await request.json().catch(() => ({}))) as { typeId?: string; title?: string; workspaceId?: string; date?: string; back?: string; context?: string; relKey?: string; relTo?: string; layout?: string; folder?: string; page?: string })
+    ? ((await request.json().catch(() => ({}))) as { typeId?: string; title?: string; workspaceId?: string; date?: string; back?: string; context?: string; relKey?: string; relTo?: string; layout?: string; folder?: string; page?: string; pageCol?: string })
     : Object.fromEntries(await request.formData());
   const ws = resolveWs(locals, input.workspaceId ? String(input.workspaceId) : null);
   const typeId = String(input.typeId ?? '');
@@ -69,6 +69,13 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   if (folderId && isPageType(type.id)) {
     const f = await getObject(folderId);
     if (f && f.workspace_id === ws && isPageType(f.type_id) && layoutOf(f.properties.layout) === 'Folder' && properties.layout !== 'Folder') properties._folder = folderId;
+  }
+  // A task added in a column of a Board page's own columns.
+  const colName = String(input.pageCol ?? '');
+  const ctxId = String(input.context ?? '');
+  if (colName && ctxId && isTaskType(type.id)) {
+    const bp = await getObject(ctxId);
+    if (bp && bp.workspace_id === ws && isPageType(bp.type_id) && boardColumns(bp.properties)?.includes(colName)) properties._cols = { [ctxId]: colName } as never;
   }
   const pageId = String(input.page ?? '');
   if (pageId && type.id.startsWith('type_post')) {

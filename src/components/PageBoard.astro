@@ -1,0 +1,157 @@
+---
+/**
+ * A Board page: your own columns (add, rename, delete) with the page's tasks as cards. Drag a card, or use its
+ * select. A page that has not chosen its own columns keeps the Task statuses and shows a switch.
+ * Tasks sit in a column through a hidden `_cols` entry; a task without one is in the first column.
+ */
+import { DEFAULT_COLUMNS, type TaskRow } from '../lib/db';
+
+interface Props {
+  pageId: string;
+  ws: string;
+  taskTypeId: string;
+  columns: string[] | null;
+  tasks: TaskRow[];
+  placement: Record<string, string>;
+  today: string;
+}
+const { pageId, ws, taskTypeId, columns, tasks, placement, today } = Astro.props;
+const short = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+const PRIO: Record<string, string> = { High: '!!!', Medium: '!!', Low: '!' };
+const colOf = (t: TaskRow) => (columns && placement[t.id] && columns.includes(placement[t.id]) ? placement[t.id] : columns?.[0] ?? '');
+---
+<div data-page-board data-page={pageId} class="mt-6">
+  {!columns ? (
+    <p class="flex flex-wrap items-center gap-2 text-sm text-muted">
+      This board uses the task statuses.
+      <button type="button" data-board-op="use" class="btn px-2.5 py-1 text-sm">Use my own columns ({DEFAULT_COLUMNS.join(', ')})</button>
+    </p>
+  ) : (
+    <>
+      <div class="flex snap-x gap-3 overflow-x-auto pb-2" data-board-cols>
+        {columns.map((col) => {
+          const cards = tasks.filter((t) => colOf(t) === col);
+          return (
+            <section data-column={col} aria-label={col} class="flex w-64 shrink-0 snap-start flex-col rounded-xl border border-line bg-panel p-2">
+              <div class="mb-2 flex items-center justify-between gap-1 px-1.5">
+                <h3 class="min-w-0 truncate text-xs font-medium text-muted" data-col-name>{col} <span data-count class="tabular-nums">{cards.length}</span></h3>
+                <details class="relative">
+                  <summary class="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-md text-muted hover:bg-card hover:text-ink" aria-label={`Edit column ${col}`}>⋯</summary>
+                  <div class="absolute right-0 z-20 mt-1 w-48 rounded-lg border border-line bg-card p-2 shadow-lg">
+                    <label class="sr-only" for={`rn-${col}`}>Rename column {col}</label>
+                    <input id={`rn-${col}`} data-rename value={col} maxlength="40" class="field py-1 text-sm" />
+                    <button type="button" data-rename-go data-from={col} class="btn mt-1.5 w-full px-2 py-1 text-xs">Rename</button>
+                    <button type="button" data-delete-col={col} class="mt-1 w-full rounded-md px-2 py-1 text-left text-xs text-muted hover:text-red-600">Delete column</button>
+                  </div>
+                </details>
+              </div>
+              <ul data-cards class="flex min-h-16 flex-1 flex-col gap-2">
+                {cards.map((t) => (
+                  <li draggable="true" data-card={t.id} class="cursor-grab rounded-lg border border-line bg-card p-2.5 shadow-xs active:cursor-grabbing">
+                    <a href={`/o/${t.id}`} class:list={['block text-sm leading-snug hover:underline', t.done ? 'text-muted line-through' : '']}>
+                      {t.priority && <span class="mr-1 text-xs font-bold text-amber-600">{PRIO[t.priority]}</span>}{t.title || 'Untitled'}
+                    </a>
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                      {t.date && <span class:list={['rounded bg-panel px-1.5 py-0.5', t.date < today && !t.done && 'text-red-600']}>{short(t.date)}</span>}
+                      {t.deadline && <span class="rounded bg-panel px-1.5 py-0.5">Due {short(t.deadline)}</span>}
+                      <label class="sr-only" for={`col-${t.id}`}>Column of {t.title}</label>
+                      <select id={`col-${t.id}`} data-move class="ml-auto rounded border-0 bg-transparent py-0 pl-0 pr-5 text-xs text-muted focus:ring-1 focus:ring-line">
+                        {columns.map((c) => <option value={c} selected={c === col}>{c}</option>)}
+                      </select>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <form method="post" action="/api/objects" class="mt-2 flex gap-1">
+                <input type="hidden" name="typeId" value={taskTypeId} />
+                <input type="hidden" name="workspaceId" value={ws} />
+                <input type="hidden" name="context" value={pageId} />
+                <input type="hidden" name="pageCol" value={col} />
+                <input type="hidden" name="back" value={`/o/${pageId}`} />
+                <input name="title" required autocomplete="off" aria-label={`New task in ${col}`} placeholder="+ Add" class="min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1 text-sm placeholder:text-muted focus:bg-card focus:outline-none focus:ring-1 focus:ring-line" />
+              </form>
+            </section>
+          );
+        })}
+        <form data-add-col class="flex w-56 shrink-0 flex-col gap-1.5 rounded-xl border border-dashed border-line p-2">
+          <label class="sr-only" for="new-col">New column</label>
+          <input id="new-col" name="name" required maxlength="40" autocomplete="off" placeholder="New column…" class="field py-1.5 text-sm" />
+          <button class="btn py-1 text-sm" type="submit">Add column</button>
+        </form>
+      </div>
+      <p class="mt-2 text-xs text-muted"><button type="button" data-board-op="reset" class="underline-offset-2 hover:text-ink hover:underline">Back to the task statuses</button></p>
+    </>
+  )}
+  <p role="alert" data-board-error class="mt-2 text-sm text-red-600" hidden></p>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-page-board]').forEach((root) => {
+    const page = root.dataset.page!;
+    const err = root.querySelector<HTMLElement>('[data-board-error]')!;
+    const call = async (body: Record<string, unknown>) => {
+      const res = await fetch(`/api/pages/${page}/columns`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.ok) return true;
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      err.textContent = j.error ?? 'That did not work.';
+      err.hidden = false;
+      return false;
+    };
+    const done = async (body: Record<string, unknown>) => { if (await call(body)) location.reload(); };
+    root.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const op = t.closest<HTMLElement>('[data-board-op]');
+      if (op) return void done({ op: op.dataset.boardOp });
+      const del = t.closest<HTMLElement>('[data-delete-col]');
+      if (del && confirm(`Delete the column “${del.dataset.deleteCol}”? Its tasks move to the first column.`)) return void done({ op: 'delete', name: del.dataset.deleteCol });
+      const go = t.closest<HTMLElement>('[data-rename-go]');
+      if (go) {
+        const input = go.parentElement!.querySelector<HTMLInputElement>('[data-rename]')!;
+        void done({ op: 'rename', from: go.dataset.from, to: input.value });
+      }
+    });
+    root.addEventListener('keydown', (e) => {
+      const t = e.target as HTMLElement;
+      if (e.key === 'Enter' && t.matches('[data-rename]')) { e.preventDefault(); t.parentElement!.querySelector<HTMLElement>('[data-rename-go]')!.click(); }
+    });
+    root.querySelector<HTMLFormElement>('[data-add-col]')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void done({ op: 'add', name: new FormData(e.target as HTMLFormElement).get('name') });
+    });
+    const recount = () => root.querySelectorAll<HTMLElement>('[data-column]').forEach((c) => { c.querySelector('[data-count]')!.textContent = String(c.querySelectorAll('[data-card]').length); });
+    const move = async (card: HTMLElement, column: string) => {
+      const from = card.closest<HTMLElement>('[data-column]')!;
+      if (from.dataset.column === column) return;
+      const to = [...root.querySelectorAll<HTMLElement>('[data-column]')].find((c) => c.dataset.column === column)!.querySelector('[data-cards]')!;
+      to.insertBefore(card as unknown as Node, to.firstChild);
+      (card.querySelector('[data-move]') as unknown as { value: string }).value = column;
+      recount();
+      if (!(await call({ op: 'move', id: card.dataset.card, column }))) {
+        const back = [...root.querySelectorAll<HTMLElement>('[data-column]')].find((c) => c.dataset.column === from.dataset.column)!.querySelector('[data-cards]')!;
+        back.insertBefore(card as unknown as Node, back.firstChild);
+        recount();
+      }
+    };
+    let dragged: HTMLElement | null = null;
+    root.addEventListener('dragstart', (e) => { dragged = (e.target as HTMLElement).closest('[data-card]'); dragged?.classList.add('opacity-50'); });
+    root.addEventListener('dragend', () => { dragged?.classList.remove('opacity-50'); root.querySelectorAll('[data-column]').forEach((c) => c.classList.remove('ring-2', 'ring-ink/20')); });
+    root.addEventListener('dragover', (e) => {
+      const col = (e.target as HTMLElement).closest('[data-column]');
+      if (!col || !dragged) return;
+      e.preventDefault();
+      root.querySelectorAll('[data-column]').forEach((c) => c.classList.toggle('ring-2', c === col));
+      col.classList.add('ring-ink/20');
+    });
+    root.addEventListener('drop', (e) => {
+      const col = (e.target as HTMLElement).closest<HTMLElement>('[data-column]');
+      if (!col || !dragged) return;
+      e.preventDefault();
+      void move(dragged, col.dataset.column!);
+    });
+    root.addEventListener('change', (e) => {
+      const sel = (e.target as HTMLElement).closest('[data-move]') as unknown as { value: string; closest: (s: string) => HTMLElement | null } | null;
+      const card = sel?.closest('[data-card]');
+      if (sel && card) void move(card, sel.value);
+    });
+  });
+</script>

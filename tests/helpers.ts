@@ -5,7 +5,7 @@ const ORIGIN = 'http://localhost:4321';
 const JSON_HEADERS = { origin: ORIGIN, 'content-type': 'application/json' };
 
 /** A short unique suffix, so every test's titles are its own. */
-export const uid = () => Math.random().toString(36).slice(2, 7);
+export const uid = () => 'q' + Math.random().toString(36).slice(2, 7).padEnd(5, '0'); // starts with a letter, so an id can't read as a duration or time in a task title
 
 /** Today and offsets as YYYY-MM-DD in UTC (local dev has no request.cf, so the app uses UTC too). */
 export const isoDay = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);

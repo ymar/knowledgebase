@@ -195,3 +195,89 @@ export async function pagePosts(ws: string, pageId: string): Promise<PagePost[]>
     .all<PagePost>();
   return results;
 }
+
+/** A Board page's own columns (hidden `_columns`), or null when it still uses the Task statuses. */
+export const DEFAULT_COLUMNS = ['To do', 'In progress', 'Done'];
+export const MAX_COLUMNS = 12;
+export function boardColumns(properties: Record<string, unknown>): string[] | null {
+  const v = properties._columns;
+  return Array.isArray(v) && v.length > 0 && v.every((c) => typeof c === 'string') ? (v as string[]) : null;
+}
+const cleanColumn = (s: unknown): string => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+/** Which column each task sits in on this page (hidden `_cols` on the task, keyed by page). Tasks without one are in the first. */
+export async function taskColumns(ws: string, pageId: string): Promise<Record<string, string>> {
+  const { results } = await db()
+    .prepare(
+      `SELECT o.id, json_extract(o.properties, '$._cols."' || ?2 || '"') AS col
+       FROM objects o
+       WHERE o.workspace_id = ?1 AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+         AND EXISTS (SELECT 1 FROM json_each(o.properties, '$.context') c WHERE c.value = ?2)
+         AND json_extract(o.properties, '$._cols."' || ?2 || '"') IS NOT NULL`,
+    )
+    .bind(ws, pageId)
+    .all<{ id: string; col: string }>();
+  return Object.fromEntries(results.map((r) => [r.id, r.col]));
+}
+
+export type ColumnOp =
+  | { op: 'use' }
+  | { op: 'reset' }
+  | { op: 'add'; name: string }
+  | { op: 'rename'; from: string; to: string }
+  | { op: 'delete'; name: string }
+  | { op: 'move'; id: string; column: string };
+
+/** Edits a Board page's columns. Returns the columns now, or an error message. */
+export async function editBoardColumns(pageId: string, input: ColumnOp): Promise<{ columns: string[] | null } | { error: string }> {
+  const page = await getObject(pageId);
+  if (!page || !isPageType(page.type_id) || layoutOf(page.properties.layout) !== 'Board') return { error: 'Not a board page' };
+  const d = db();
+  const now = nowIso();
+  const current = boardColumns(page.properties);
+  const save = async (cols: string[] | null, extra: D1PreparedStatement[] = []) => {
+    const stmt = cols
+      ? d.prepare(`UPDATE objects SET properties = json_set(properties, '$._columns', json(?)), updated_at = ? WHERE id = ?`).bind(JSON.stringify(cols), now, pageId)
+      : d.prepare(`UPDATE objects SET properties = json_remove(properties, '$._columns'), updated_at = ? WHERE id = ?`).bind(now, pageId);
+    await d.batch([stmt, ...extra]);
+    return { columns: cols };
+  };
+  const taskStmt = (where: string, col: string | null, ...args: string[]) =>
+    d.prepare(`UPDATE objects SET properties = json_patch(properties, json_object('_cols', json_object(?, ?))), updated_at = ? WHERE workspace_id = ? AND deleted_at IS NULL AND ${where}`)
+      .bind(pageId, col, now, page.workspace_id, ...args);
+  if (input.op === 'use') return current ? { columns: current } : save([...DEFAULT_COLUMNS]);
+  if (input.op === 'reset') return save(null);
+  if (!current) return { error: 'This board uses the task statuses. Switch to your own columns first.' };
+  const exists = (n: string) => current.some((c) => c.toLowerCase() === n.toLowerCase());
+  switch (input.op) {
+    case 'add': {
+      const name = cleanColumn(input.name);
+      if (!name) return { error: 'Give the column a name.' };
+      if (exists(name)) return { error: 'There is already a column with that name.' };
+      if (current.length >= MAX_COLUMNS) return { error: `A board can have up to ${MAX_COLUMNS} columns.` };
+      return save([...current, name]);
+    }
+    case 'rename': {
+      const to = cleanColumn(input.to);
+      const i = current.indexOf(input.from);
+      if (i < 0 || !to) return { error: 'No such column.' };
+      if (to.toLowerCase() !== input.from.toLowerCase() && exists(to)) return { error: 'There is already a column with that name.' };
+      const next = current.map((c, j) => (j === i ? to : c));
+      return save(next, [taskStmt(`json_extract(properties, '$._cols."' || ? || '"') = ?`, to, pageId, input.from)]);
+    }
+    case 'delete': {
+      if (current.length <= 1) return { error: 'A board needs at least one column.' };
+      if (!current.includes(input.name)) return { error: 'No such column.' };
+      // Its tasks fall back to the first column left (their marker is cleared).
+      return save(current.filter((c) => c !== input.name), [taskStmt(`json_extract(properties, '$._cols."' || ? || '"') = ?`, null, pageId, input.name)]);
+    }
+    case 'move': {
+      if (!current.includes(input.column)) return { error: 'No such column.' };
+      const task = await getObject(input.id);
+      if (!task || task.workspace_id !== page.workspace_id || !isTaskTypeId(task.type_id)) return { error: 'Not a task.' };
+      await taskStmt('id = ?', input.column, task.id).run();
+      return { columns: current };
+    }
+  }
+}
+const isTaskTypeId = (id: string): boolean => id === 'type_task' || id.startsWith('type_task__');

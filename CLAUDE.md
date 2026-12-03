@@ -272,7 +272,13 @@ Do not copy Capacities assets, icons, logo or wording.
     so Undo works; dated ones show as Thawed); Social = the page's own posts by stage (`SocialPage.astro`, stage select
     posts to `/api/objects/:id/prop`); Folder = `FolderContents.astro`. `PageTools.astro` switches layout (`set-layout`),
     moves into a folder (`set-folder`) and deletes a folder (`delete-folder`).
-  - Not built: user-named Board columns (a Board page still uses the Task statuses).
+  - Board columns (no schema): a Board page starts on the Task statuses with a "Use my own columns" switch. Own columns are
+    a hidden `_columns` array on the page (default To do, In progress, Done; up to 12, unique ignoring case, at least
+    one); a task's column on that page is `_cols.<page id>` on the task (none or an unknown name = the first column, so
+    one task can sit in different columns on different boards). `editBoardColumns` (db/pages.ts) does use, reset, add,
+    rename (rewrites the tasks' markers), delete (clears them) and move, behind `POST /api/pages/:id/columns` (JSON `op`).
+    `PageBoard.astro` renders it: drag or per-card select, "+ Add" per column (`POST /api/objects` with `context` +
+    `pageCol`). Moving a card does not tick it.
 - Custom domain: `kb.ymar.nl` is attached to the Worker and protected by Access (Managed OAuth). Add a hostname to
   the Worker only after it is in the same Access application; otherwise it serves the app unprotected.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.
