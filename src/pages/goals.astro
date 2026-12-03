@@ -11,6 +11,7 @@ import TypeTile from '../components/TypeTile.astro';
 import { goalTypeFor, getTypeById } from '../lib/db';
 import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
 import { buildWeek, isOpenGoal, mondayOf } from '../lib/goal-week';
+import { formatMinutes } from '../lib/duration';
 
 const ws = Astro.locals.workspace.id;
 const today = todayIn(requestTimeZone(Astro.request));
@@ -156,7 +157,7 @@ const goalColor = goalType?.color ?? '#d97706';
                 <p class:list={['mt-2 text-sm', m.starving ? 'text-amber-700' : 'text-muted']} data-readout>
                   {m.starving
                     ? `Nothing this week · ${m.lastTouched ? `last touched ${fmt(m.lastTouched, { day: 'numeric', month: 'short' })}` : 'never touched'}`
-                    : [m.weekly.length ? `${m.weekly.length} weekly ${m.weekly.length === 1 ? 'goal' : 'goals'}` : null, m.open ? `${m.open} open` : null, m.done ? `${m.done} done` : null].filter(Boolean).join(' · ') || 'Planned, nothing to tick yet'}
+                    : [m.weekly.length ? `${m.weekly.length} weekly ${m.weekly.length === 1 ? 'goal' : 'goals'}` : null, m.open ? `${m.open} open` : null, m.done ? `${m.done} done` : null, m.doneMinutes ? `${formatMinutes(m.doneMinutes)} done` : null].filter(Boolean).join(' · ') || 'Planned, nothing to tick yet'}
                 </p>
                 {(m.open + m.done) > 0 && (
                   <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-panel" aria-hidden="true">

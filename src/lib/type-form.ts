@@ -6,6 +6,7 @@ export const KINDS: Record<PropertyKind, string> = {
   number: 'Number',
   date: 'Date',
   time: 'Time',
+  duration: 'Duration',
   url: 'Link',
   checkbox: 'Checkbox',
   select: 'Select',

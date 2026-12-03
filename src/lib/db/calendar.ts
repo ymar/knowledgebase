@@ -10,6 +10,8 @@ export interface CalendarEntry extends ObjectSummary {
   time: string | null;
   /** Tasks only: ticked. */
   done: number;
+  /** Tasks only: estimated minutes. */
+  estimate: number | null;
   is_task: number;
 }
 
@@ -33,6 +35,7 @@ export async function calendarEntries(ws: string, from: string, to: string): Pro
                 json_extract(o.properties, '$."' || t.day_key || '"') AS date,
                 json_extract(o.properties, '$."' || ${TIME_KEY} || '"') AS time,
                 COALESCE(json_extract(o.properties, '$.done'), 0) AS done,
+                json_extract(o.properties, '$.estimate') AS estimate,
                 t.sort_order
          FROM objects o JOIN types t ON t.id = o.type_id
          WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND t.day_key IS NOT NULL

@@ -7,6 +7,7 @@
 import { getWeekMeta, lastTouched, listGoals, weekTasks, type GoalRow, type WeekTask } from './db';
 import { addDays } from './format';
 import { relationIds } from './schema';
+import { formatMinutes } from './duration';
 
 /** Monday of the ISO week that holds `iso`. */
 export const mondayOf = (iso: string): string => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
@@ -31,6 +32,9 @@ export interface MetaProgress {
   tasks: WeekTask[];
   open: number;
   done: number;
+  /** Estimated minutes behind the finished and the open tasks. */
+  doneMinutes: number;
+  openMinutes: number;
   /** Nothing this week: no tasks and no weekly goal. */
   starving: boolean;
   /** For a starving goal: the last day a task served it (before this week). */
@@ -106,6 +110,8 @@ export async function buildWeek(ws: string, monday: string): Promise<WeekPlan> {
       tasks: list,
       open: list.filter((t) => !t.done).length,
       done: list.filter((t) => t.done).length,
+      doneMinutes: list.filter((t) => t.done).reduce((n, t) => n + (t.estimate ?? 0), 0),
+      openMinutes: list.filter((t) => !t.done).reduce((n, t) => n + (t.estimate ?? 0), 0),
       starving: list.length === 0 && mine.length === 0,
       lastTouched: touched[goal.id],
     };
@@ -129,8 +135,19 @@ export function describeWeek(meta: MetaProgress[], unlinked: WeekTask[], weekly:
   const lines: string[] = [];
   const doneTotal = meta.reduce((n, m) => n + m.done, 0) + unlinked.filter((t) => t.done).length;
   const withDone = meta.filter((m) => m.done > 0).sort((a, b) => b.done - a.done);
+  // With estimates, say where the finished time went; without, count tasks.
+  const offMinutes = unlinked.filter((t) => t.done).reduce((n, t) => n + (t.estimate ?? 0), 0);
+  const minutesTotal = meta.reduce((n, m) => n + m.doneMinutes, 0) + offMinutes;
   if (doneTotal === 0) lines.push('Nothing finished yet this week.');
-  else {
+  else if (minutesTotal > 0) {
+    const timed = meta.filter((m) => m.doneMinutes > 0).sort((a, b) => b.doneMinutes - a.doneMinutes);
+    const pct = (n: number) => `${Math.round((n / minutesTotal) * 100)}%`;
+    const parts = timed.map((m, i) => (i === 0
+      ? `${pct(m.doneMinutes)} of your finished time went to ${m.goal.title} (${formatMinutes(m.doneMinutes)})`
+      : `${m.goal.title} got ${formatMinutes(m.doneMinutes)}`));
+    if (!parts.length) parts.push('None of the estimated work you finished was on a goal');
+    lines.push(`${joinList(parts)}.${offMinutes && timed.length ? ` ${pct(offMinutes)} (${formatMinutes(offMinutes)}) wasn’t on any goal.` : ''}`);
+  } else {
     const parts = withDone.map((m, i) => (i === 0 ? `Most finished work went to ${m.goal.title} (${m.done} done)` : `${m.goal.title} had ${m.done} done`));
     const offGoal = unlinked.filter((t) => t.done).length;
     if (!parts.length) parts.push('None of the finished work was on a goal');

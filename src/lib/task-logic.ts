@@ -1,3 +1,4 @@
+import { DURATION_TOKEN, parseMinutes } from './duration';
 /** Pure task helpers: recurrence and the inline title syntax. Dates are YYYY-MM-DD (UTC math). */
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -58,11 +59,22 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
  * date word (today, tomorrow, a weekday, "next week", YYYY-MM-DD). The tokens are removed
  * from the title. Unknown text is left alone.
  */
-export function parseTaskTitle(raw: string, today: string): { title: string; priority?: string; date?: string; time?: string } {
+export function parseTaskTitle(raw: string, today: string): { title: string; priority?: string; date?: string; time?: string; estimate?: number } {
   let title = ` ${raw} `;
   let priority: string | undefined;
   let date: string | undefined;
   let time: string | undefined;
+  let estimate: number | undefined;
+
+  // An estimate: "2h", "30m", "1h30", "90 min" (needs a unit, so "Run 5k" stays as written).
+  const dm = title.match(DURATION_TOKEN);
+  if (dm) {
+    const minutes = parseMinutes(dm[1]);
+    if (minutes) {
+      estimate = minutes;
+      title = title.replace(dm[0], ' ');
+    }
+  }
 
   // A time: "2pm", "9:30am", "14:00", "at 14:00".
   const tm = title.match(/\s(?:at\s)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)(?=\s)/i) ?? title.match(/\s(?:at\s)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/);
@@ -112,7 +124,7 @@ export function parseTaskTitle(raw: string, today: string): { title: string; pri
   }
   // A time without a day means today.
   if (time && !date) date = today;
-  return { title: title.replace(/\s+/g, ' ').trim() || raw.trim(), priority, date, time };
+  return { title: title.replace(/\s+/g, ' ').trim() || raw.trim(), priority, date, time, estimate };
 }
 
 export const PRIORITY_RANK: Record<string, number> = { High: 0, Medium: 1, Low: 2 };

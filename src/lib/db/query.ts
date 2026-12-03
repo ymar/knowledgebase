@@ -1,6 +1,7 @@
 import type { Filter, ObjectCard, ObjectSummary, PropertyDef, PropertyValue, Show, Sort } from '../schema';
 import { db, parseJson } from './index';
 import { ftsQuery } from './search';
+import { parseMinutes } from '../duration';
 
 const SAFE_KEY = /^[A-Za-z0-9_]+$/;
 const BUILTIN_SORT: Record<string, string> = {
@@ -10,10 +11,14 @@ const BUILTIN_SORT: Record<string, string> = {
   opened: 'o.opened_at',
 };
 
+/** A filter value as the column stores it: numbers as numbers, durations ("1h30") as minutes. */
+const num = (kind: PropertyDef['kind'], v: string): unknown =>
+  kind === 'number' ? Number(v) : kind === 'duration' ? (parseMinutes(v) ?? Number(v)) : v;
+
 /** Expression + bindings reading one property, typed by its kind. */
 function propExpr(def: PropertyDef): [string, unknown[]] {
   const path = `$."${def.key}"`;
-  return def.kind === 'number'
+  return def.kind === 'number' || def.kind === 'duration'
     ? ['CAST(json_extract(o.properties, ?) AS REAL)', [path]]
     : ['json_extract(o.properties, ?)', [path]];
 }
@@ -122,14 +127,14 @@ export async function queryObjects(opts: {
         break;
       case 'is':
         if (!v) break;
-        where.push(kind === 'number' ? `${expr} = ?` : `${expr} = ? COLLATE NOCASE`);
-        args.push(...exprArgs, kind === 'number' ? Number(v) : v);
+        where.push(kind === 'number' || kind === 'duration' ? `${expr} = ?` : `${expr} = ? COLLATE NOCASE`);
+        args.push(...exprArgs, num(kind, v));
         break;
       case 'gt':
       case 'lt':
         if (!v) break;
         where.push(`${expr} ${f.op === 'gt' ? '>' : '<'} ?`);
-        args.push(...exprArgs, kind === 'number' ? Number(v) : v);
+        args.push(...exprArgs, num(kind, v));
         break;
     }
   }

@@ -54,6 +54,8 @@ export interface WeekTask {
   priority: string | null;
   /** JSON (array or single id) of the task's Context objects. */
   context: string | null;
+  /** Estimated minutes, if set. */
+  estimate: number | null;
 }
 
 /** Tasks planned in [from, to], plus tasks finished in it (done_at), once each. */
@@ -65,7 +67,8 @@ export async function weekTasks(ws: string, from: string, to: string): Promise<W
               json_extract(o.properties, '$.date') AS date,
               json_extract(o.properties, '$.done_at') AS done_at,
               json_extract(o.properties, '$.priority') AS priority,
-              json_extract(o.properties, '$.context') AS context
+              json_extract(o.properties, '$.context') AS context,
+              json_extract(o.properties, '$.estimate') AS estimate
        FROM objects o
        WHERE o.workspace_id = ?1 AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
          AND (json_extract(o.properties, '$.date') BETWEEN ?2 AND ?3 OR json_extract(o.properties, '$.done_at') BETWEEN ?2 AND ?3)

@@ -1,0 +1,84 @@
+---
+/**
+ * "Wrap up the day" on today's note: tick what got done, move the rest to tomorrow (or Monday),
+ * and leave a line in today's note, in one go. The line goes through quick capture, so the open
+ * editor inserts it itself and its autosave keeps it.
+ */
+import type { TaskRow } from '../lib/db';
+import { addDays } from '../lib/format';
+
+interface Props { today: string; tasks: TaskRow[]; ws: string }
+const { today, ws } = Astro.props;
+const open = Astro.props.tasks.filter((t) => !t.done);
+const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+const monday = addDays(today, ((8 - dow) % 7) || 7);
+const tomorrow = addDays(today, 1);
+const friday = dow === 5 || dow === 6;
+---
+{open.length > 0 && (
+  <details class="mt-3 rounded-xl border border-line bg-card" data-wrap-up data-ws={ws}>
+    <summary class="cursor-pointer list-none px-4 py-2.5 text-sm font-medium text-muted hover:text-ink">Wrap up the day…</summary>
+    <form class="space-y-3 border-t border-line px-4 py-3">
+      <fieldset>
+        <legend class="mb-1.5 text-xs text-muted">What got done?</legend>
+        <ul class="space-y-1">
+          {open.map((t) => (
+            <li>
+              <label class="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="done" value={t.id} class="accent-[var(--ink)]" /> {t.title}
+              </label>
+              <input type="hidden" name="open" value={t.id} />
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <label class="flex flex-wrap items-center gap-2 text-sm">
+        <span class="text-muted">Move the rest to</span>
+        <select name="to" class="field w-auto py-1.5 text-sm">
+          <option value={friday ? monday : tomorrow}>{friday ? 'Monday' : 'Tomorrow'}</option>
+          <option value={friday ? tomorrow : monday}>{friday ? 'Tomorrow' : 'Monday'}</option>
+          <option value="">Leave them</option>
+        </select>
+      </label>
+      <label class="block text-sm">
+        <span class="text-muted">A line for today's note (optional)</span>
+        <input name="line" maxlength="500" autocomplete="off" placeholder="How did today go?" class="field mt-1" />
+      </label>
+      <div class="flex items-center gap-3">
+        <button class="btn-primary py-1.5" type="submit">Wrap up</button>
+        <p data-wrap-status class="text-sm text-muted" aria-live="polite"></p>
+      </div>
+    </form>
+  </details>
+)}
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-wrap-up]');
+  const form = root?.querySelector('form');
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const done = fd.getAll('done').map(String);
+    const move = fd.getAll('open').map(String).filter((id) => !done.includes(id));
+    const status = root!.querySelector<HTMLElement>('[data-wrap-status]')!;
+    status.textContent = 'Wrapping up…';
+    const res = await fetch('/api/tasks/wrap-up', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ done, move, to: String(fd.get('to') ?? ''), workspaceId: root!.dataset.ws }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      status.textContent = 'That didn’t work. Try again.';
+      return;
+    }
+    const line = String(fd.get('line') ?? '').trim();
+    if (line) {
+      // Same path as quick capture: the open editor claims it and saves it; otherwise the server appends.
+      const detail: { text: string; workspaceId?: string; done?: Promise<boolean> } = { text: line, workspaceId: root!.dataset.ws };
+      const claimed = !window.dispatchEvent(new CustomEvent('kb:capture', { detail, cancelable: true }));
+      if (claimed) await (detail.done ?? Promise.resolve(false));
+      else await fetch('/api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: line, workspaceId: root!.dataset.ws }) });
+    }
+    location.reload();
+  });
+</script>

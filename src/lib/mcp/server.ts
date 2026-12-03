@@ -6,7 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
-  allTasks, completeTask, createObject, findDay, getBacklinks, getObject, getOrCreateDay, getSummaries,
+  staleTasks, rescheduleTasks, allTasks, completeTask, createObject, findDay, getBacklinks, getObject, getOrCreateDay, getSummaries,
   getTypeById, isTaskType, listObjectsByType, listTypes, listWorkspaces, pickedTags, saveContent,
   saveProperties, searchFullText, renameObject, taskTypeIdFor, tasksForDay, dateReferences,
   createType, freeSlug, updateType, setTaskStatus, setAliases, splitAliases, setObjectMeta, goalTypeFor, setWeekIntention, listGoals, calendarEntries, daysWithNotes, reviewedDays,
@@ -21,6 +21,7 @@ import { markdownToBlocks } from '../from-markdown';
 import { cleanEmoji } from '../media';
 import { saveWeblink } from '../weblink-save';
 import { buildWeek, mondayOf } from '../goal-week';
+import { formatMinutes, parseMinutes } from '../duration';
 import { displayValue } from '../property-display';
 import { parsePropertyForm } from '../properties';
 import { parseTaskTitle } from '../task-logic';
@@ -458,7 +459,7 @@ export function buildMcpServer(opts: { origin: string; timeZone: string }): McpS
 
   server.registerTool('create_task', {
     title: 'Create a task',
-    description: 'Creates a task. The title may hold "!", "!!", "!!!" for priority, a date word (today, tomorrow, a weekday, next week, YYYY-MM-DD) and a time (2pm, 14:00). Optional explicit date, time, deadline, priority (Low/Medium/High), status and context object ids.',
+    description: 'Creates a task. The title may hold "!", "!!", "!!!" for priority, a date word (today, tomorrow, a weekday, next week, YYYY-MM-DD), a time (2pm, 14:00) and an estimate (30m, 2h, 1h30). Optional explicit date, time, deadline, priority (Low/Medium/High), status, estimate and context object ids.',
     inputSchema: z.object({
       title: z.string().min(1),
       date: z.string().optional(),
@@ -467,9 +468,10 @@ export function buildMcpServer(opts: { origin: string; timeZone: string }): McpS
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe('HH:MM'),
       status: z.enum(['Not started', 'Next up', 'In progress', 'Blocked']).optional(),
       context_ids: z.array(z.string()).optional(),
+      estimate: z.string().optional().describe('e.g. 30m, 1h30, 2h'),
       workspace: wsArg,
     }),
-  }, safe(async ({ title, date, deadline, priority, time, status, context_ids, workspace }) => {
+  }, safe(async ({ title, date, deadline, priority, time, status, context_ids, estimate, workspace }) => {
     const ws = await resolveWorkspace(workspace);
     const typeId = await taskTypeIdFor(ws.id);
     if (!typeId) throw new Error(`Tasks are turned off in ${ws.name}.`);
@@ -483,9 +485,51 @@ export function buildMcpServer(opts: { origin: string; timeZone: string }): McpS
     if (time ?? parsed.time) values.time = time ?? parsed.time;
     if (status) values.status = status;
     if (context_ids?.length) values.context = context_ids;
+    const minutes = (estimate ? parseMinutes(estimate) : null) ?? parsed.estimate;
+    if (minutes) values.estimate = formatMinutes(minutes); // as typed text, so the form parser reads it as a duration
     const id = await createObject({ workspaceId: ws.id, typeId, title: parsed.title });
     await saveProperties(id, t.properties, coerceProperties(t.properties, values));
     return text(`Created task "${parsed.title}" (id ${id})${d ? ` for ${d}` : ' in the inbox'}. ${origin}/o/${id}`);
+  }));
+
+  server.registerTool('list_stale', {
+    title: 'Tasks you keep pushing',
+    description: 'Open tasks pushed to a later date at least twice, or planned more than a week ago and still open; most pushed first. Use it to walk the user through them one at a time (today, another day, someday, or drop) and change nothing until they answer.',
+    inputSchema: z.object({ workspace: wsArg }),
+    annotations: { readOnlyHint: true },
+  }, safe(async ({ workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const list = await staleTasks(ws.id, today());
+    if (!list.length) return text(`Nothing you keep pushing in ${ws.name}.`);
+    return text(list.map((t) => `- ${t.title} (id ${t.id}): ${t.postponed >= 2 ? `pushed ${t.postponed}×` : 'open for over a week'}${t.date ? `, planned ${t.date}` : ''}${t.estimate ? `, ${formatMinutes(t.estimate)}` : ''}`).join('\n'));
+  }));
+
+  server.registerTool('wrap_up_day', {
+    title: 'Wrap up the day',
+    description: "Closes today: ticks the given tasks as done, moves today's other open tasks (planned today or overdue) to tomorrow, Monday or leaves them, and optionally adds a line to today's note. Read the plan back to the user before calling.",
+    inputSchema: z.object({
+      done_ids: z.array(z.string()).optional(),
+      move_to: z.enum(['tomorrow', 'monday', 'none']).optional().describe('Default tomorrow'),
+      line: z.string().optional().describe("A line for today's note"),
+      workspace: wsArg,
+    }),
+  }, safe(async ({ done_ids, move_to, line, workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const t0 = today();
+    const tasks = await tasksForDay(ws.id, t0, t0);
+    const open = [...tasks.planned, ...tasks.due].filter((t) => !t.done);
+    const done = open.filter((t) => done_ids?.includes(t.id));
+    for (const t of done) await completeTask(t.id, true, t0);
+    const dow = new Date(`${t0}T00:00:00Z`).getUTCDay();
+    const to = move_to === 'none' ? null : move_to === 'monday' ? addDays(t0, ((8 - dow) % 7) || 7) : addDays(t0, 1);
+    const rest = open.filter((t) => !done.includes(t));
+    if (to && rest.length) await rescheduleTasks(ws.id, rest.map((t) => t.id), to);
+    if (line?.trim()) {
+      const id = await getOrCreateDay(ws.id, t0);
+      const note = (await getObject(id))!;
+      await saveContent(id, [...(note.content as Block[]), ...(await markdownToBlocks(line.trim(), ws.id))]);
+    }
+    return text(`Done: ${done.length}. ${to ? `Moved ${rest.length} to ${to}.` : `Left ${rest.length} open on today.`}${line?.trim() ? ' Added the line to today’s note.' : ''}`);
   }));
 
   server.registerTool('set_task_status', {

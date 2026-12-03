@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { createWorkspace, updateWorkspace } from '../../../lib/db';
+import { createWorkspace, setDayHours, updateWorkspace } from '../../../lib/db';
 import { TYPE_COLORS } from '../../../lib/icons';
 import { newId } from '../../../lib/ulid';
 import { setWorkspaceCookie } from '../../../lib/workspace';
@@ -16,6 +16,8 @@ export const POST: APIRoute = async ({ request, cookies, locals, redirect }) => 
   if (id) {
     if (!locals.workspaces.some((w) => w.id === id)) return new Response('Unknown workspace', { status: 400 });
     await updateWorkspace(id, name, color);
+    const hours = Number(String(form.get('day_hours') ?? '').replace(',', '.'));
+    if (form.has('day_hours') && hours > 0 && hours <= 24) await setDayHours(id, hours);
     return redirect(`/workspaces?notice=${encodeURIComponent('Saved.')}`, 303);
   }
   const newWs = newId();

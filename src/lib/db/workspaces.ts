@@ -48,3 +48,30 @@ export async function createWorkspace(id: string, name: string, color: string): 
 export async function updateWorkspace(id: string, name: string, color: string): Promise<void> {
   await db().prepare('UPDATE workspaces SET name = ?, color = ? WHERE id = ?').bind(name, color, id).run();
 }
+
+export interface WorkspaceSettings {
+  /** Hours of work a day holds, for the capacity readouts. */
+  day_hours: number;
+}
+const DEFAULT_SETTINGS: WorkspaceSettings = { day_hours: 8 };
+
+/** A workspace's settings (migration 0018). Before that migration runs, the defaults. */
+export async function getWorkspaceSettings(ws: string): Promise<WorkspaceSettings> {
+  try {
+    const r = await db().prepare('SELECT settings FROM workspaces WHERE id = ?').bind(ws).first<{ settings: string }>();
+    const s = r ? (JSON.parse(r.settings) as Partial<WorkspaceSettings>) : {};
+    const hours = Number(s.day_hours);
+    return { ...DEFAULT_SETTINGS, day_hours: Number.isFinite(hours) && hours > 0 && hours <= 24 ? hours : DEFAULT_SETTINGS.day_hours };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function setDayHours(ws: string, hours: number): Promise<void> {
+  if (!(hours > 0 && hours <= 24)) return;
+  try {
+    await db().prepare("UPDATE workspaces SET settings = json_set(settings, '$.day_hours', ?) WHERE id = ?").bind(hours, ws).run();
+  } catch {
+    /* before migration 0018 there is no settings column; nothing to save into */
+  }
+}

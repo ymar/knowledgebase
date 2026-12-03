@@ -7,6 +7,7 @@
 import { getSummaries, type TaskRow } from '../lib/db';
 import { relationIds } from '../lib/schema';
 import { addDays } from '../lib/format';
+import { formatMinutes } from '../lib/duration';
 
 interface Group { key: string; label: string; items: TaskRow[] }
 interface Props {
@@ -24,8 +25,11 @@ interface Props {
   moveOpen?: { ws: string; back: string };
   /** Hide context links pointing at this object (on that object's own page). */
   hideContext?: string;
+  /** Planned minutes (estimates) against the minutes a day holds: shown next to the heading. */
+  capacity?: { planned: number; day: number };
 }
-const { today, always = false, heading = 'Tasks', moveOpen, hideContext } = Astro.props;
+const { today, always = false, heading = 'Tasks', moveOpen, hideContext, capacity } = Astro.props;
+const over = !!capacity && capacity.planned > capacity.day;
 const groups: Group[] = Astro.props.groups ?? [
   { key: 'planned', label: 'Planned', items: Astro.props.planned ?? [] },
   { key: 'due', label: 'Overdue and due', items: Astro.props.due ?? [] },
@@ -53,9 +57,19 @@ const openToMove = moveOpen
   : [];
 ---
 <section data-tasks aria-label={heading || 'Tasks'} class:list={['mt-8', empty && 'hidden']}>
-  {(heading || openToMove.length > 0) && (
+  {(heading || openToMove.length > 0 || (capacity && capacity.planned > 0)) && (
     <div class="mb-3 flex items-center justify-between gap-2">
-      {heading && <h2 class="eyebrow">{heading}</h2>}
+      <span class="flex items-center gap-3">
+        {heading && <h2 class="eyebrow">{heading}</h2>}
+        {capacity && capacity.planned > 0 && (
+          <span class="flex items-center gap-2 text-xs tabular-nums text-muted" data-capacity title="Estimated time of the tasks planned for this day, against your work day">
+            <span class="h-1.5 w-16 overflow-hidden rounded-full bg-panel" aria-hidden="true">
+              <span class:list={['block h-full rounded-full', over ? 'bg-red-500' : 'bg-ink/40']} style={`width:${Math.min(100, Math.round((capacity.planned / capacity.day) * 100))}%`}></span>
+            </span>
+            <span class:list={[over && 'text-red-600']}>{formatMinutes(capacity.planned)} of {formatMinutes(capacity.day)}{over && ' · over'}</span>
+          </span>
+        )}
+      </span>
       {openToMove.length > 0 && moveOpen && (
         <form method="post" action="/api/tasks/reschedule" class="flex items-center gap-1 text-xs">
           {openToMove.map((id) => <input type="hidden" name="ids" value={id} />)}
@@ -107,6 +121,12 @@ const openToMove = moveOpen
                 </span>
                 {t.status && t.status !== 'Not started' && !t.done && (
                   <span class:list={['shrink-0 rounded-md px-1.5 py-0.5 text-xs', t.status === 'Blocked' ? 'bg-red-500/10 text-red-600' : t.status === 'In progress' ? 'bg-sky-500/10 text-sky-700' : 'bg-panel text-muted']}>{t.status}</span>
+                )}
+                {t.postponed >= 2 && !t.done && (
+                  <span class="shrink-0 text-xs tabular-nums text-amber-700" title={`Pushed to a later date ${t.postponed} times`} data-postponed>↷{t.postponed}</span>
+                )}
+                {t.estimate && !t.done && (
+                  <span class="shrink-0 rounded-md bg-panel px-1.5 py-0.5 text-xs tabular-nums text-muted" title="Estimate">{formatMinutes(t.estimate)}</span>
                 )}
                 {t.time && !t.done && (
                   <span class="shrink-0 rounded-md bg-panel px-1.5 py-0.5 text-xs tabular-nums text-muted">{t.time}</span>

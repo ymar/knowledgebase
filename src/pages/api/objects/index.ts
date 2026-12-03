@@ -55,6 +55,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     finalTitle = parsed.title;
     if (parsed.priority) properties.priority = parsed.priority;
     if (parsed.time) properties.time = parsed.time;
+    if (parsed.estimate && type.properties.some((p) => p.key === 'estimate')) properties.estimate = parsed.estimate;
     // A date word you typed wins over the page's date ("() Call bank friday" on today's note).
     if (parsed.date) date = parsed.date;
     const context = String(input.context ?? '');

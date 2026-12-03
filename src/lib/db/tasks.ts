@@ -17,6 +17,10 @@ export interface TaskRow extends ObjectSummary {
   context: string | null;
   done_at: string | null;
   time: string | null;
+  /** Estimated minutes, if set. */
+  estimate: number | null;
+  /** How often this open task was pushed to a later date (migration 0018's trigger). */
+  postponed: number;
   /** Checkboxes in the task's own note (subtasks), for the progress ring. */
   sub_total: number;
   sub_done: number;
@@ -34,6 +38,8 @@ const SELECT = `
          json_extract(o.properties, '$.context') AS context,
          json_extract(o.properties, '$.done_at') AS done_at,
          json_extract(o.properties, '$.time') AS time,
+         json_extract(o.properties, '$.estimate') AS estimate,
+         COALESCE(json_extract(o.properties, '$._postponed'), 0) AS postponed,
          (SELECT COUNT(*) FROM json_tree(o.content) j WHERE j.key = 'type' AND j.value = 'checkListItem') AS sub_total,
          (SELECT COUNT(*) FROM json_tree(o.content) j WHERE j.key = 'checked' AND j.value = 1) AS sub_done
   FROM objects o JOIN types t ON t.id = o.type_id`;
@@ -239,5 +245,22 @@ export async function objectsWithOpenChecklists(ws: string, limit = 100): Promis
     )
     .bind(ws, limit)
     .all<ChecklistSource>();
+  return results;
+}
+
+/**
+ * Open tasks you keep putting off: pushed to a later date at least twice (the `_postponed` count), or
+ * planned more than a week ago and still open. Most pushed first, then oldest.
+ */
+export async function staleTasks(ws: string, today: string, limit = 100): Promise<TaskRow[]> {
+  const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+  const { results } = await db()
+    .prepare(`${SELECT} WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+              AND COALESCE(json_extract(o.properties, '$.done'), 0) = 0
+              AND (COALESCE(json_extract(o.properties, '$._postponed'), 0) >= 2 OR json_extract(o.properties, '$.date') < ?)
+              ORDER BY COALESCE(json_extract(o.properties, '$._postponed'), 0) DESC, json_extract(o.properties, '$.date'), o.created_at
+              LIMIT ?`)
+    .bind(ws, weekAgo, limit)
+    .all<TaskRow>();
   return results;
 }

@@ -1,5 +1,6 @@
 import type { PropertyDef, PropertyValue } from './schema';
 import { parseTime } from './format';
+import { parseMinutes } from './duration';
 
 /** Turns submitted form fields into clean property values, driven by the type definition. */
 export function parsePropertyForm(defs: PropertyDef[], form: FormData): Record<string, PropertyValue> {
@@ -38,6 +39,9 @@ export function parsePropertyForm(defs: PropertyDef[], form: FormData): Record<s
         break;
       case 'time':
         out[def.key] = parseTime(s);
+        break;
+      case 'duration':
+        out[def.key] = parseMinutes(s);
         break;
       case 'url':
         out[def.key] = /^https?:\/\//i.test(s) ? s : `https://${s}`;

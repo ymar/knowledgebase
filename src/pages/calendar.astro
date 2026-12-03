@@ -8,7 +8,8 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import Entry from '../components/CalendarEntry.astro';
 import DatePicker from '../components/DatePicker.astro';
-import { calendarEntries, daysWithNotes, reviewedDays, type CalendarEntry } from '../lib/db';
+import { calendarEntries, daysWithNotes, getWorkspaceSettings, reviewedDays, type CalendarEntry } from '../lib/db';
+import { formatMinutes } from '../lib/duration';
 import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
 
 const ws = Astro.locals.workspace.id;
@@ -44,9 +45,12 @@ const [entries, notes, reviewed] = await Promise.all([
   daysWithNotes(ws, from, to),
   reviewedDays(ws, from, to),
 ]);
+const dayMinutes = (await getWorkspaceSettings(ws)).day_hours * 60;
 const byDay = new Map<string, CalendarEntry[]>();
 for (const e of entries) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
 
+/** Estimated minutes of the tasks planned on a day. */
+const load = (d: string) => (byDay.get(d) ?? []).reduce((n, e) => n + (e.is_task && e.estimate ? e.estimate : 0), 0);
 const fmt = (iso: string, opt: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-GB', { ...opt, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 const heading = view === 'week'
@@ -102,6 +106,7 @@ const ariaDay = (d: string) => {
                 <span class="block text-sm font-medium">{fmt(d, { weekday: 'long' })}</span>
                 <span class="flex items-center gap-1.5 text-xs text-muted">
                   {notes.has(d) ? 'Note' : 'No note'}
+                  {load(d) > 0 && <span class:list={['tabular-nums', load(d) > dayMinutes && 'text-red-600']} data-load title="Estimated time of the tasks planned for this day">· {formatMinutes(load(d))}/{formatMinutes(dayMinutes)}</span>}
                   {reviewed.has(d) && <span class="inline-flex items-center gap-0.5 text-emerald-600" title="Reviewed"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>Reviewed</span>}
                 </span>
               </span>

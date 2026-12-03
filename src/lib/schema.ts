@@ -1,4 +1,4 @@
-export type PropertyKind = 'text' | 'number' | 'date' | 'url' | 'checkbox' | 'select' | 'multiselect' | 'relation' | 'time';
+export type PropertyKind = 'text' | 'number' | 'date' | 'url' | 'checkbox' | 'select' | 'multiselect' | 'relation' | 'time' | 'duration';
 
 export interface PropertyDef {
   key: string;

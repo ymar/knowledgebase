@@ -4,16 +4,19 @@ import TaskList from '../components/TaskList.astro';
 import TaskBoard from '../components/TaskBoard.astro';
 import DatePicker from '../components/DatePicker.astro';
 import Icon from '../components/Icon.astro';
-import { allTags, allTasks, getTypeById, listCollections, listViews, taskBoard, taskTypeIdFor } from '../lib/db';
+import { staleTasks, getWorkspaceSettings, allTags, allTasks, getTypeById, listCollections, listViews, taskBoard, taskTypeIdFor } from '../lib/db';
 import BulkBar from '../components/BulkBar.astro';
 import ChecklistList from '../components/ChecklistList.astro';
 import { requestTimeZone, todayIn } from '../lib/format';
 import { specToQuery } from '../lib/view-results';
+import { formatMinutes } from '../lib/duration';
 
 const ws = Astro.locals.workspace;
 const today = todayIn(requestTimeZone(Astro.request));
 const typeId = await taskTypeIdFor(ws.id);
-const TABS = [['today', 'Today'], ['inbox', 'Inbox'], ['scheduled', 'Scheduled'], ['open', 'Open'], ['board', 'Board'], ['checklists', 'Checklists'], ['completed', 'Completed']] as const;
+const settings = await getWorkspaceSettings(ws.id);
+const stale = typeId ? await staleTasks(ws.id, today) : [];
+const TABS = [['today', 'Today'], ['inbox', 'Inbox'], ['scheduled', 'Scheduled'], ['open', 'Open'], ['board', 'Board'], ['stale', 'Pushed'], ['checklists', 'Checklists'], ['completed', 'Completed']] as const;
 type Tab = (typeof TABS)[number][0];
 const tabParam = Astro.url.searchParams.get('tab');
 const tab: Tab = (TABS.find(([k]) => k === tabParam)?.[0] ?? 'today') as Tab;
@@ -24,8 +27,8 @@ const [t, board, taskType, views] = typeId
 const [bulkTags, bulkCollections] = typeId ? await Promise.all([allTags(ws.id), listCollections(typeId)]) : [[], []];
 const notice = Astro.url.searchParams.get('notice');
 const counts: Record<Tab, number | null> = t
-  ? { today: t.today.filter((x) => !x.done).length, inbox: t.inbox.length, scheduled: t.scheduled.length, open: t.open.length, board: null, checklists: null, completed: null }
-  : { today: null, inbox: null, scheduled: null, open: null, board: null, checklists: null, completed: null };
+  ? { today: t.today.filter((x) => !x.done).length, inbox: t.inbox.length, scheduled: t.scheduled.length, open: t.open.length, board: null, stale: stale.length || null, checklists: null, completed: null }
+  : { today: null, inbox: null, scheduled: null, open: null, board: null, stale: null, checklists: null, completed: null };
 
 // Scheduled: one group per day (the planned date, else the deadline), overdue days first.
 const dayOf = (x: { date: string | null; deadline: string | null }) => x.date ?? x.deadline ?? '';
@@ -40,6 +43,7 @@ const empty: Record<Tab, string> = {
   scheduled: 'Nothing scheduled for later.',
   open: 'No open tasks.',
   board: '',
+  stale: '',
   checklists: '',
   completed: 'Nothing completed yet.',
 };
@@ -78,10 +82,40 @@ const empty: Record<Tab, string> = {
       {notice && <p role="status" class="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">{notice}</p>}
 
       {tab === 'board' && board && <TaskBoard columns={board} today={today} />}
-      {tab === 'today' && <TaskList today={today} always heading="" groups={[{ key: 'today', label: 'Today', items: t!.today }]} />}
+      {tab === 'today' && <TaskList today={today} always heading="" groups={[{ key: 'today', label: 'Today', items: t!.today }]}
+        capacity={{ planned: t!.today.filter((x) => x.date === today).reduce((n, x) => n + (x.estimate ?? 0), 0), day: settings.day_hours * 60 }} />}
       {tab === 'inbox' && <TaskList today={today} always heading="" groups={[{ key: 'inbox', label: 'Inbox', items: t!.inbox }]} />}
       {tab === 'scheduled' && <TaskList today={today} always heading="" groups={scheduledGroups} />}
       {tab === 'open' && <TaskList today={today} always heading="" groups={[{ key: 'open', label: 'Open', items: t!.open }]} />}
+      {tab === 'stale' && (
+        stale.length === 0 ? (
+          <p class="mt-6 text-sm text-muted">Nothing you keep pushing. Tasks show up here once you've moved them to a later date twice, or when they've sat open for more than a week.</p>
+        ) : (
+          <>
+            <p class="mt-6 text-sm text-muted">Tasks you keep putting off, most pushed first. Decide once: do it today, give it a real day, park it without a date, or drop it.</p>
+            <ul class="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line bg-card" data-stale>
+              {stale.map((s) => (
+                <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5" data-stale-task={s.id}>
+                  <span class="min-w-0 flex-1">
+                    <a href={`/o/${s.id}`} class="block truncate text-[15px] hover:underline">{s.title}</a>
+                    <span class="text-xs text-muted">
+                      {s.postponed >= 2 ? `Pushed ${s.postponed} times` : 'Open for over a week'}{s.date && ` · planned ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${s.date}T00:00:00Z`))}`}{s.estimate ? ` · ${formatMinutes(s.estimate)}` : ''}
+                    </span>
+                  </span>
+                  <form method="post" action="/api/tasks/triage" class="flex flex-wrap gap-1">
+                    <input type="hidden" name="id" value={s.id} />
+                    <input type="hidden" name="back" value="/tasks?tab=stale" />
+                    <button name="action" value="today" class="btn px-2 py-1 text-xs">Today</button>
+                    <button name="action" value="tomorrow" class="btn px-2 py-1 text-xs">Tomorrow</button>
+                    <button name="action" value="someday" class="btn px-2 py-1 text-xs" title="No date: back to the Inbox">Someday</button>
+                    <button name="action" value="drop" class="btn px-2 py-1 text-xs hover:text-red-600" title="Move to the Trash">Drop</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      )}
       {tab === 'checklists' && <ChecklistList ws={ws.id} />}
       {tab === 'completed' && <TaskList today={today} always heading="" groups={[{ key: 'done', label: 'Completed', items: t!.done }]} />}
       {tab !== 'board' && (

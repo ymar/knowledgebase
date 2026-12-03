@@ -28,6 +28,7 @@ export const DEFAULT_TYPES: {
       { key: 'context', label: 'Context', kind: 'relation', multiple: true },
       { key: 'repeat', label: 'Repeat', kind: 'select', options: ['Daily', 'Weekdays', 'Weekly', 'Monthly', 'Yearly'] },
       { key: 'repeat_from', label: 'Repeat from', kind: 'select', options: ['Schedule', 'Completion'] },
+      { key: 'estimate', label: 'Estimate', kind: 'duration' },
     ],
   },
   {

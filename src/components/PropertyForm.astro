@@ -1,6 +1,7 @@
 ---
 import { relationIds, type ObjectRow, type PropertyDef, type ObjectSummary } from '../lib/schema';
 import DatePicker from './DatePicker.astro';
+import { formatMinutes } from '../lib/duration';
 interface Props {
   object: ObjectRow;
   defs: PropertyDef[];
@@ -74,11 +75,11 @@ const list = (k: string): string[] => relationIds(object.properties[k]);
                 id={`p_${d.key}`}
                 name={`p_${d.key}`}
                 class="field"
-                placeholder={d.kind === 'time' ? 'e.g. 14:00 or 2pm' : 'Empty'}
+                placeholder={d.kind === 'time' ? 'e.g. 14:00 or 2pm' : d.kind === 'duration' ? 'e.g. 30m, 1h30, 2h' : 'Empty'}
                 type={d.kind === 'number' ? 'number' : d.kind === 'url' ? 'url' : 'text'}
                 step={d.kind === 'number' ? 'any' : undefined}
                 inputmode={d.kind === 'number' ? 'decimal' : undefined}
-                value={String(val(d.key))}
+                value={d.kind === 'duration' && typeof val(d.key) === 'number' ? formatMinutes(val(d.key) as number) : String(val(d.key))}
               />
             )}
           </dd>
