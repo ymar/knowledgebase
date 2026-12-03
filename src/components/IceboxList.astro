@@ -1,0 +1,56 @@
+---
+/**
+ * Icebox: tasks parked on this page without a date. "Thaw" gives one a day (it leaves the icebox), "Drop"
+ * sends it to the trash. Both go through the triage endpoint, so there is an Undo.
+ */
+import DatePicker from './DatePicker.astro';
+import { formatMinutes } from '../lib/duration';
+import type { IceTask } from '../lib/db';
+
+interface Props { pageId: string; ws: string; taskTypeId: string; tasks: IceTask[]; today: string }
+const { pageId, ws, taskTypeId, tasks, today } = Astro.props;
+const PRIO: Record<string, string> = { High: '!!!', Medium: '!!', Low: '!' };
+const back = `/o/${pageId}`;
+---
+<section aria-label="Icebox" class="mt-8" data-icebox>
+  <h2 class="eyebrow mb-2">Icebox <span class="tabular-nums">{tasks.length}</span></h2>
+  <form method="post" action="/api/objects" class="mb-3 flex gap-2">
+    <input type="hidden" name="typeId" value={taskTypeId} />
+    <input type="hidden" name="workspaceId" value={ws} />
+    <input type="hidden" name="context" value={pageId} />
+    <input type="hidden" name="back" value={back} />
+    <input name="title" required autocomplete="off" aria-label="Park an idea" placeholder="Park an idea or task without a date… (try “!! Research 2h”)" class="field flex-1 py-1.5 text-sm" />
+    <button class="btn py-1.5" type="submit">Park</button>
+  </form>
+  {tasks.length === 0 ? (
+    <p class="rounded-xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">Nothing on ice. Park ideas here that don't have a day yet.</p>
+  ) : (
+    <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+      {tasks.map((t) => (
+        <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5" data-ice={t.id}>
+          <a href={`/o/${t.id}`} class="min-w-0 flex-1 truncate text-[15px] hover:underline">
+            {t.priority && <span class="mr-1 text-xs font-bold text-amber-600">{PRIO[t.priority]}</span>}{t.title || 'Untitled'}
+          </a>
+          {t.estimate ? <span class="text-xs tabular-nums text-muted">{formatMinutes(t.estimate)}</span> : null}
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            {[['today', 'Today'], ['tomorrow', 'Tomorrow']].map(([action, label]) => (
+              <form method="post" action="/api/tasks/triage">
+                <input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="action" value={action} />
+                <button class="btn px-2 py-1 text-xs" type="submit" aria-label={`Thaw “${t.title}” to ${label.toLowerCase()}`}>{label}</button>
+              </form>
+            ))}
+            <form method="post" action="/api/tasks/triage" class="flex items-center gap-1">
+              <input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="action" value="date" />
+              <DatePicker mode="field" name="date" value={today} today={today} label={`Thaw “${t.title}” on a date`} compact />
+              <button class="btn px-2 py-1 text-xs" type="submit" aria-label={`Thaw “${t.title}” on the picked date`}>Thaw</button>
+            </form>
+            <form method="post" action="/api/tasks/triage">
+              <input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="action" value="drop" />
+              <button class="px-1.5 py-1 text-muted hover:text-red-600" type="submit" aria-label={`Drop “${t.title}”`}>Drop</button>
+            </form>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )}
+</section>

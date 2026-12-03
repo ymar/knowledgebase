@@ -80,7 +80,7 @@ export const DEFAULT_TYPES: {
   {
     id: 'type_page', name: 'Page', slug: 'page', icon: 'layout', color: '#475569', sort: 8,
     properties: [
-      { key: 'layout', label: 'Layout', kind: 'select', options: ['Document', 'Checklist', 'Journal', 'Board', 'Timeline'] },
+      { key: 'layout', label: 'Layout', kind: 'select', options: ['Document', 'Checklist', 'Journal', 'Board', 'Timeline', 'Icebox', 'Social', 'Folder'] },
     ],
   },
   {

@@ -259,6 +259,20 @@ Do not copy Capacities assets, icons, logo or wording.
     (or `document.modelContext`), the page registers search, list_tasks, add_task, complete_task, capture, open_page and
     undo_last (the first two read-only), which call KB's own endpoints with the page's session. Nothing happens without
     the API. `GET /api/tasks/list?scope=today|inbox|week|stale` is the JSON they read. Tests stub `modelContext`.
+- Page styles, batch 5 (migration 0022 only adds Icebox, Social and Folder to the Layout select's options; the code
+  accepts them without it, but the property form's select would not list them):
+  - Sidebar "Pages" section (Base.astro, `pageTree`): folders (`<details open>`, one level) with their pages, then loose
+  pages; the Page type leaves the types list like Task and Goal. "+" opens the New panel (`<dialog data-new-dialog>`):
+  pages by layout and every other enabled type, one name field, posts to `POST /api/objects` (which opens the result).
+  `POST /api/objects` also takes `folder` (new page inside a folder) and `page` (new post on a Social page).
+  - Hidden properties: `_folder` (page -> Folder page, `setPageFolder`), `_page` (post -> Social page). A folder with pages
+    can't change layout; `deleteFolder` moves its pages out and trashes the folder in one batch.
+  - Layouts (`LAYOUTS`, `LAYOUT_INFO` in db/pages.ts): Icebox = open tasks with the page as Context and no Date
+    (`iceboxTasks`, `IceboxList.astro`: Park, Today / Tomorrow / date = thaw, Drop, all through `/api/tasks/triage`,
+    so Undo works; dated ones show as Thawed); Social = the page's own posts by stage (`SocialPage.astro`, stage select
+    posts to `/api/objects/:id/prop`); Folder = `FolderContents.astro`. `PageTools.astro` switches layout (`set-layout`),
+    moves into a folder (`set-folder`) and deletes a folder (`delete-folder`).
+  - Not built: user-named Board columns (a Board page still uses the Task statuses).
 - Custom domain: `kb.ymar.nl` is attached to the Worker and protected by Access (Managed OAuth). Add a hostname to
   the Worker only after it is in the same Access application; otherwise it serves the app unprotected.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.

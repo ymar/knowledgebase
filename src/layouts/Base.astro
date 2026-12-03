@@ -3,7 +3,7 @@ import '../styles/global.css';
 import Icon from '../components/Icon.astro';
 import TypeTile from '../components/TypeTile.astro';
 import CommandPalette from '../components/react/CommandPalette';
-import { ACCENTS, getWorkspaceSettings, listTypes, countByType, listPinned, isTaskType, isGoalType, isPostType } from '../lib/db';
+import { ACCENTS, getWorkspaceSettings, listTypes, countByType, listPinned, isTaskType, isGoalType, isPostType, isPageType, pageTree, LAYOUTS, LAYOUT_INFO } from '../lib/db';
 import { dayLabel } from '../lib/format';
 
 interface Props { title?: string; activeTypeId?: string; activeObjectId?: string; home?: boolean; wide?: boolean }
@@ -24,7 +24,19 @@ const accentCss = accent
 const taskType = types.find((t) => isTaskType(t.id));
 const goalType = types.find((t) => isGoalType(t.id));
 const postType = types.find((t) => isPostType(t.id));
-const navTypes = types.filter((t) => !isTaskType(t.id) && !isGoalType(t.id) && !isPostType(t.id));
+const pageType = types.find((t) => isPageType(t.id) && t.enabled);
+const navTypes = types.filter((t) => !isTaskType(t.id) && !isGoalType(t.id) && !isPostType(t.id) && !isPageType(t.id));
+// Pages (any layout) get their own sidebar section with folders; "New" creates a page or any object.
+const pages = pageType ? await pageTree(ws.id).catch(() => []) : [];
+const folders = pages.filter((p) => p.layout === 'Folder');
+const folderIds = new Set(folders.map((f) => f.id));
+const loose = pages.filter((p) => p.layout !== 'Folder' && !(p.folder && folderIds.has(p.folder)));
+const inFolder = (id: string) => pages.filter((p) => p.layout !== 'Folder' && p.folder === id);
+const newKinds = [
+  ...(pageType ? LAYOUTS.map((l) => ({ group: 'Pages', key: `${pageType.id}:${l}`, name: l, icon: LAYOUT_INFO[l].icon, text: LAYOUT_INFO[l].text, typeId: pageType.id, layout: l as string })) : []),
+  ...types.filter((t) => t.enabled && t.id !== 'type_day' && t.id !== 'type_tag' && !isPageType(t.id) && !isTaskType(t.id))
+    .map((t) => ({ group: 'Objects', key: t.id, name: t.name, icon: t.icon, text: '', typeId: t.id, layout: '' })),
+];
 const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, icon: t.icon, color: t.color }));
 ---
 <!doctype html>
@@ -158,6 +170,44 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
           </>
         )}
 
+        {(pageType || pages.length > 0) && (
+          <section aria-label="Pages" class="mb-5">
+            <div class="mb-1.5 flex items-center justify-between px-2">
+              <a href={pageType ? `/t/${pageType.slug}` : '/'} class="eyebrow hover:text-ink">Pages</a>
+              <button type="button" data-new-open aria-label="New page or object" title="New page or object"
+                class="flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-card hover:text-ink"><Icon name="plus" size={14} /></button>
+            </div>
+            <ul class="space-y-0.5" data-pages>
+              {folders.map((f) => (
+                <li>
+                  <details open data-folder={f.id}>
+                    <summary class="flex cursor-pointer list-none items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-hover">
+                      <span class="flex h-6 w-6 items-center justify-center text-muted"><Icon name="folder" size={16} /></span>
+                      <a href={`/o/${f.id}`} class="flex-1 truncate hover:underline">{f.title || 'Untitled'}</a>
+                    </summary>
+                    <ul class="ml-5 space-y-0.5 border-l border-line pl-1.5">
+                      {inFolder(f.id).map((p) => (
+                        <li><a href={`/o/${p.id}`} aria-current={p.id === activeObjectId ? 'page' : undefined}
+                          class="flex items-center gap-2.5 rounded-lg px-2 py-1 text-sm text-ink/80 hover:bg-hover aria-[current=page]:bg-card aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:shadow-xs">
+                          <span class="flex h-5 w-5 items-center justify-center text-muted">{p.icon ? <span aria-hidden="true">{p.icon}</span> : <Icon name={LAYOUT_INFO[p.layout].icon} size={14} />}</span>
+                          <span class="flex-1 truncate">{p.title || 'Untitled'}</span></a></li>
+                      ))}
+                      {inFolder(f.id).length === 0 && <li class="px-2 py-1 text-xs text-muted">Empty. Move pages here from their page.</li>}
+                    </ul>
+                  </details>
+                </li>
+              ))}
+              {loose.map((p) => (
+                <li><a href={`/o/${p.id}`} aria-current={p.id === activeObjectId ? 'page' : undefined}
+                  class="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-hover aria-[current=page]:bg-card aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:shadow-xs">
+                  <span class="flex h-6 w-6 items-center justify-center text-muted">{p.icon ? <span aria-hidden="true">{p.icon}</span> : <Icon name={LAYOUT_INFO[p.layout].icon} size={16} />}</span>
+                  <span class="flex-1 truncate">{p.title || 'Untitled'}</span></a></li>
+              ))}
+              {pages.length === 0 && <li class="px-2 py-1 text-xs text-muted">No pages yet.</li>}
+            </ul>
+          </section>
+        )}
+
         <p class="eyebrow mb-1.5 px-2">Types</p>
         <ul class="space-y-0.5">
           {navTypes.map((t) => (
@@ -204,6 +254,59 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
         <slot />
       </main>
     </div>
+
+    <dialog data-new-dialog aria-label="New page or object" class="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-2xl border border-line bg-card p-0 text-ink shadow-xl backdrop:bg-black/30">
+      <form method="post" action="/api/objects" class="p-4" data-new-form>
+        <input type="hidden" name="workspaceId" value={ws.id} />
+        <input type="hidden" name="typeId" value="" data-new-type />
+        <input type="hidden" name="layout" value="" data-new-layout />
+        <h2 class="text-base font-semibold">New</h2>
+        <div class="mt-3 max-h-[50vh] space-y-3 overflow-y-auto" role="radiogroup" aria-label="What to create">
+          {['Pages', 'Objects'].map((g) => newKinds.some((k) => k.group === g) && (
+            <div>
+              <p class="eyebrow mb-1.5">{g}</p>
+              <div class="grid gap-1.5 sm:grid-cols-2">
+                {newKinds.filter((k) => k.group === g).map((k) => (
+                  <button type="button" role="radio" aria-checked="false" data-kind={k.key} data-type={k.typeId} data-layout={k.layout} data-name={k.name}
+                    class="flex items-start gap-2.5 rounded-lg border border-line p-2.5 text-left text-sm hover:bg-hover aria-checked:border-ink/50 aria-checked:bg-panel">
+                    <span class="mt-0.5 text-muted"><Icon name={k.icon} size={15} /></span>
+                    <span class="min-w-0"><span class="block font-medium">{k.name}</span>{k.text && <span class="block text-xs leading-snug text-muted">{k.text}</span>}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div class="mt-3 flex gap-2">
+          <input name="title" required autocomplete="off" data-new-title placeholder="Name…" aria-label="Name" class="field flex-1" />
+          <button class="btn-primary" type="submit">Create</button>
+          <button class="btn" type="button" data-new-cancel>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      // "New": one panel for pages (with a layout) and objects (any type). Posts to /api/objects, which opens the result.
+      const dlg = document.querySelector<HTMLDialogElement>('[data-new-dialog]');
+      if (dlg) {
+        const form = dlg.querySelector<HTMLFormElement>('[data-new-form]')!;
+        const kinds = [...dlg.querySelectorAll<HTMLElement>('[data-kind]')];
+        const pick = (el: HTMLElement | undefined) => {
+          if (!el) return;
+          kinds.forEach((k) => k.setAttribute('aria-checked', String(k === el)));
+          form.querySelector<HTMLInputElement>('[data-new-type]')!.value = el.dataset.type ?? '';
+          form.querySelector<HTMLInputElement>('[data-new-layout]')!.value = el.dataset.layout ?? '';
+          form.querySelector<HTMLInputElement>('[data-new-title]')!.placeholder = `${el.dataset.name} name…`;
+        };
+        kinds.forEach((k) => k.addEventListener('click', () => { pick(k); form.querySelector<HTMLInputElement>('[data-new-title]')!.focus(); }));
+        document.querySelectorAll('[data-new-open]').forEach((b) => b.addEventListener('click', () => {
+          if (!form.querySelector<HTMLInputElement>('[data-new-type]')!.value) pick(kinds[0]);
+          dlg.showModal();
+          form.querySelector<HTMLInputElement>('[data-new-title]')!.focus();
+        }));
+        dlg.querySelector('[data-new-cancel]')?.addEventListener('click', () => dlg.close());
+        dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      }
+    </script>
 
     <CommandPalette client:load types={paletteTypes} taskTypeId={taskType?.enabled ? taskType.id : null} workspaces={Astro.locals.workspaces.map((w) => ({ id: w.id, name: w.name, color: w.color }))} currentWorkspace={ws.id} />
 

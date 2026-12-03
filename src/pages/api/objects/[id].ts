@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import {
   addTag, addToCollectionByName, changeType, completeTask, isTaskType, mergeTags, removeFromCollection, typeBelongsTo, createObject, findByTitle, getObject, getTypeById, removeTag, renameObject,
-  saveProperties, setAliases, setObjectMeta, moveObjectToWorkspace, setPinned, setTypeTemplate, softDeleteObject,
+  saveProperties, setAliases, setPageLayout, setPageFolder, deleteFolder, isPageType, setObjectMeta, moveObjectToWorkspace, setPinned, setTypeTemplate, softDeleteObject,
 } from '../../../lib/db';
 import { parsePropertyForm } from '../../../lib/properties';
 import { linkMention } from '../../../lib/unlinked';
@@ -53,6 +53,23 @@ export const POST: APIRoute = async ({ params, request, redirect }) => {
       if (!(await moveObjectToWorkspace(id, field('ws'), target))) return back('That type is not available in the other workspace.');
       // Opening it switches to its new workspace.
       return redirect(`/o/${id}?notice=${encodeURIComponent('Moved. Links to and from the old workspace were removed.')}`, 303);
+    }
+    case 'set-layout': {
+      if (!isPageType(type.id)) break;
+      const r = await setPageLayout(id, field('layout'));
+      if (r === 'has-pages') return back('Move the pages out of this folder first, or delete the folder.');
+      if (r === 'bad') return back('Pick one of the layouts.');
+      return back(`Layout is now ${field('layout')}.`);
+    }
+    case 'set-folder': {
+      if (!isPageType(type.id)) break;
+      if (!(await setPageFolder(id, field('folder') || null))) return back('That folder is not available.');
+      break;
+    }
+    case 'delete-folder': {
+      if (!isPageType(type.id)) break;
+      const n = await deleteFolder(id);
+      return redirect(`/t/${type.slug}?notice=${encodeURIComponent(n ? `Folder deleted. ${n} page${n === 1 ? '' : 's'} moved out.` : 'Folder deleted.')}`, 303);
     }
     case 'refresh-link':
       if (!(await refreshWeblink(id))) return back('This object has no web address to refresh.');

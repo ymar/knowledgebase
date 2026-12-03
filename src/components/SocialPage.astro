@@ -1,0 +1,62 @@
+---
+/** A Social page: its own posts by stage (Idea, Draft, Scheduled, Posted), with a stage select per post. */
+import { STAGES, stageOf, type PagePost, type PostInfo } from '../lib/db';
+import { dayLabel } from '../lib/format';
+
+interface Props { pageId: string; ws: string; info: PostInfo | null; posts: PagePost[] }
+const { pageId, ws, info, posts } = Astro.props;
+---
+<section aria-label="Posts on this page" class="mt-8" data-social-page>
+  {!info ? (
+    <p class="rounded-xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">The Post type is off in this workspace. Turn it on under Types to plan posts here.</p>
+  ) : (
+    <>
+      <form method="post" action="/api/objects" class="mb-4 flex flex-wrap gap-2">
+        <input type="hidden" name="typeId" value={info.typeId} />
+        <input type="hidden" name="workspaceId" value={ws} />
+        <input type="hidden" name="page" value={pageId} />
+        <input type="hidden" name="back" value={`/o/${pageId}`} />
+        <input name="title" required autocomplete="off" aria-label="New post idea" placeholder="A post idea…" class="field min-w-0 flex-1 py-1.5 text-sm" />
+        <button class="btn py-1.5" type="submit">Add idea</button>
+      </form>
+      <div class="grid gap-3 md:grid-cols-4" data-stages>
+        {STAGES.map((stage) => {
+          const items = posts.filter((p) => stageOf(p.status) === stage);
+          return (
+            <div class="rounded-xl border border-line bg-panel p-2" data-stage={stage}>
+              <h3 class="mb-2 flex justify-between px-1.5 text-xs font-medium text-muted">{stage}<span class="tabular-nums">{items.length}</span></h3>
+              <ul class="space-y-2">
+                {items.map((p) => (
+                  <li class="rounded-lg border border-line bg-card p-2.5 shadow-xs" data-post={p.id}>
+                    <a href={`/o/${p.id}`} class="block text-sm leading-snug hover:underline">{p.title || 'Untitled'}</a>
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                      {p.platform && <span class="rounded bg-panel px-1.5 py-0.5">{p.platform}</span>}
+                      {p.date && <span class="rounded bg-panel px-1.5 py-0.5">{dayLabel(p.date)}</span>}
+                      <label class="sr-only" for={`ps-${p.id}`}>Stage of {p.title}</label>
+                      <select id={`ps-${p.id}`} data-stage-select data-id={p.id} class="ml-auto rounded border-0 bg-transparent py-0 pl-0 pr-5 text-xs text-muted focus:ring-1 focus:ring-line">
+                        {STAGES.map((s) => <option value={s} selected={s === stage}>{s}</option>)}
+                      </select>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  )}
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-social-page]').forEach((root) => {
+    root.addEventListener('change', async (e) => {
+      const sel = (e.target as HTMLElement).closest('[data-stage-select]') as unknown as { value: string; dataset: { id: string } } | null;
+      if (!sel) return;
+      const res = await fetch(`/api/objects/${sel.dataset.id}/prop`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'status', value: sel.value }),
+      });
+      if (res.ok) location.reload();
+    });
+  });
+</script>

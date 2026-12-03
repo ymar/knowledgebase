@@ -11,7 +11,7 @@ async function newPage(page: import('@playwright/test').Page, title: string, lay
 test('a page picks its layout when it is created', async ({ page }) => {
   const id = uid();
   await page.goto('/t/page');
-  await expect(page.locator('[data-page-create] input[name=layout]')).toHaveCount(5);
+  await expect(page.locator('[data-page-create] input[name=layout]')).toHaveCount(8);
   await newPage(page, `Notes ${id}`, 'Document');
   await expect(page.locator('[data-timeline], [data-journal]')).toHaveCount(0);
   await expect(page.locator('select[name=p_layout]')).toHaveValue('Document');

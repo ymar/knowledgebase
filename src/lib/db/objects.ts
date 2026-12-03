@@ -99,7 +99,7 @@ export function normalizeAliases(input: string | string[], title: string): strin
 }
 
 /** Sets or clears a hidden presentation key (`_icon`, `_cover`) in an object's properties. */
-export async function setObjectMeta(id: string, key: '_icon' | '_cover', value: string | null): Promise<void> {
+export async function setObjectMeta(id: string, key: '_icon' | '_cover' | '_folder' | '_page', value: string | null): Promise<void> {
   const stmt = value === null
     ? db().prepare(`UPDATE objects SET properties = json_remove(properties, '$.${key}'), updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(nowIso(), id)
     : db().prepare(`UPDATE objects SET properties = json_set(properties, '$.${key}', ?), updated_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(value, nowIso(), id);

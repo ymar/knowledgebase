@@ -16,7 +16,7 @@ import { saveWeblink } from '../../../lib/weblink-save';
 export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const isJson = request.headers.get('content-type')?.includes('application/json');
   const input = isJson
-    ? ((await request.json().catch(() => ({}))) as { typeId?: string; title?: string; workspaceId?: string; date?: string; back?: string; context?: string; relKey?: string; relTo?: string; layout?: string })
+    ? ((await request.json().catch(() => ({}))) as { typeId?: string; title?: string; workspaceId?: string; date?: string; back?: string; context?: string; relKey?: string; relTo?: string; layout?: string; folder?: string; page?: string })
     : Object.fromEntries(await request.formData());
   const ws = resolveWs(locals, input.workspaceId ? String(input.workspaceId) : null);
   const typeId = String(input.typeId ?? '');
@@ -64,6 +64,17 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   if (type.day_key && isIsoDay(date)) properties[type.day_key] = date;
   // A new Page picks its layout (Document, Checklist, Journal, Board, Timeline).
   if (isPageType(type.id) && type.properties.some((p) => p.key === 'layout')) properties.layout = layoutOf(input.layout);
+  // A page made inside a folder, or a post made on a Social page (hidden properties, same workspace only).
+  const folderId = String(input.folder ?? '');
+  if (folderId && isPageType(type.id)) {
+    const f = await getObject(folderId);
+    if (f && f.workspace_id === ws && isPageType(f.type_id) && layoutOf(f.properties.layout) === 'Folder' && properties.layout !== 'Folder') properties._folder = folderId;
+  }
+  const pageId = String(input.page ?? '');
+  if (pageId && type.id.startsWith('type_post')) {
+    const p = await getObject(pageId);
+    if (p && p.workspace_id === ws && isPageType(p.type_id)) properties._page = pageId;
+  }
   // "+ Type" on an object page: fill a relation property with that object (same workspace only).
   const relKey = String(input.relKey ?? '');
   const relTo = String(input.relTo ?? '');

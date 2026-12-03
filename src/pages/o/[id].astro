@@ -1,6 +1,11 @@
 ---
 import Base from '../../layouts/Base.astro';
 import PropertyForm from '../../components/PropertyForm.astro';
+import PageTools from '../../components/PageTools.astro';
+import IceboxList from '../../components/IceboxList.astro';
+import FolderContents from '../../components/FolderContents.astro';
+import TaskList from '../../components/TaskList.astro';
+import SocialPage from '../../components/SocialPage.astro';
 import TypeTile from '../../components/TypeTile.astro';
 import Icon from '../../components/Icon.astro';
 import Backlinks from '../../components/Backlinks.astro';
@@ -13,7 +18,7 @@ import JournalEntries from '../../components/JournalEntries.astro';
 import { isIsoDay, requestTimeZone, todayIn } from '../../lib/format';
 import { mondayOf } from '../../lib/goal-week';
 import {
-  isPageType, layoutOf, journalEntries, timelineTasks, getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
+  isPageType, layoutOf, pageTree, iceboxTasks, pagePosts, postInfo, journalEntries, timelineTasks, getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
 } from '../../lib/db';
 import { editorProps } from '../../lib/editor-props';
 import { isTaskType } from '../../lib/db/tasks';
@@ -69,6 +74,14 @@ const tlFromParam = Astro.url.searchParams.get('from') ?? '';
 const tlFrom = mondayOf(isIsoDay(tlFromParam) ? tlFromParam : today);
 const tlTasks = pageLayout === 'Timeline' && taskTypeId ? await timelineTasks(object.workspace_id, { ctx: object.id }) : [];
 const entries = pageLayout === 'Journal' ? await journalEntries(object.workspace_id, object.id) : [];
+const allPages = pageLayout ? await pageTree(object.workspace_id) : [];
+const folderPages = allPages.filter((p) => p.layout === 'Folder');
+const inThisFolder = pageLayout === 'Folder' ? allPages.filter((p) => p.folder === object.id && p.layout !== 'Folder') : [];
+const ice = pageLayout === 'Icebox' && taskTypeId ? await iceboxTasks(object.workspace_id, object.id) : [];
+const plannedFromIce = pageLayout === 'Icebox' ? contextTasks.filter((t) => t.date && !t.done) : [];
+const socialInfo = pageLayout === 'Social' ? await postInfo(object.workspace_id) : null;
+const socialPosts = pageLayout === 'Social' ? await pagePosts(object.workspace_id, object.id) : [];
+const folderOf = typeof object.properties._folder === 'string' ? object.properties._folder : null;
 const journalOf = typeof object.properties._journal === 'string' ? await getObject(object.properties._journal) : null;
 const contextBoard = tasksAsBoard && taskTypeId && contextTasks.length ? await taskBoard(object.workspace_id, object.id) : null;
 const aliasList = splitAliases(object.aliases);
@@ -264,6 +277,13 @@ import { isWeblinkType } from '../../lib/db/weblinks';
     </form>
   )}
 
+  {pageLayout && <PageTools id={object.id} layout={pageLayout} folder={folderOf} folders={folderPages.filter((f) => f.id !== object.id)} />}
+  {pageLayout === 'Icebox' && taskTypeId && <IceboxList pageId={object.id} ws={object.workspace_id} taskTypeId={taskTypeId} tasks={ice} today={today} />}
+  {pageLayout === 'Icebox' && plannedFromIce.length > 0 && (
+    <TaskList today={today} heading="Thawed" groups={[{ key: 'thawed', label: 'Planned', items: plannedFromIce }]} hideContext={object.id} />
+  )}
+  {pageLayout === 'Folder' && <FolderContents id={object.id} ws={object.workspace_id} typeId={type.id} pages={inThisFolder} />}
+  {pageLayout === 'Social' && <SocialPage pageId={object.id} ws={object.workspace_id} info={socialInfo} posts={socialPosts} />}
   {tasksTop && (
     <ContextTasks objectId={object.id} workspaceId={object.workspace_id} taskTypeId={taskTypeId!} today={today}
       contextTasks={contextTasks} contextBoard={contextBoard} tasksAsBoard={tasksAsBoard} lock />

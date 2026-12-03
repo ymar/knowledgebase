@@ -1,23 +1,18 @@
 ---
 /** "New page": pick a name and a layout. */
 import Icon from './Icon.astro';
+import { LAYOUT_INFO } from '../lib/db';
 
 interface Props { typeId: string; ws: string }
 const { typeId, ws } = Astro.props;
-const LAYOUTS = [
-  { key: 'Document', icon: 'file-text', text: 'Free writing, with everything the editor can do.' },
-  { key: 'Checklist', icon: 'check-square', text: 'A list of tasks to tick off, with notes under it.' },
-  { key: 'Journal', icon: 'calendar', text: 'One entry per day. The page text is the template.' },
-  { key: 'Board', icon: 'layout', text: 'Tasks in columns by status, with notes under it.' },
-  { key: 'Timeline', icon: 'target', text: 'Tasks as bars over the weeks, planned back or forward.' },
-];
+const LAYOUTS = (Object.keys(LAYOUT_INFO) as (keyof typeof LAYOUT_INFO)[]).map((key) => ({ key, ...LAYOUT_INFO[key] }));
 ---
 <form method="post" action="/api/objects" class="mt-8 rounded-xl border border-line bg-card p-4" data-page-create>
   <input type="hidden" name="typeId" value={typeId} />
   <input type="hidden" name="workspaceId" value={ws} />
   <fieldset>
     <legend class="mb-2 text-sm font-medium">Layout</legend>
-    <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {LAYOUTS.map((l, i) => (
         <label class="flex cursor-pointer flex-col gap-1.5 rounded-lg border border-line p-3 text-sm has-[:checked]:border-ink/50 has-[:checked]:bg-panel hover:bg-hover">
           <span class="flex items-center gap-2 font-medium"><input type="radio" name="layout" value={l.key} checked={i === 0} class="accent-[var(--ink)]" /><Icon name={l.icon} size={15} class="text-muted" /> {l.key}</span>

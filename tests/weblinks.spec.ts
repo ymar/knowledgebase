@@ -49,7 +49,12 @@ test('@ with a URL saves the link and inserts a mention', async ({ page, request
   await page.keyboard.insertText(fixture(id));
   await expect(page.locator('.bn-suggestion-menu-item[aria-selected=true]')).toContainText('Save link');
   const saved = page.waitForResponse((r) => r.url().includes('/api/weblinks'), { timeout: 30_000 });
-  await page.keyboard.press('Enter');
+  // The menu can show its item a moment before it accepts Enter (results arrive after a debounce), so press
+  // again while the menu is still open. Once it closes the save is under way and Enter is never sent twice.
+  await expect(async () => {
+    if (await page.locator('.bn-suggestion-menu-item').count()) await page.keyboard.press('Enter');
+    await expect(page.locator('.bn-suggestion-menu-item')).toHaveCount(0, { timeout: 1500 });
+  }).toPass({ timeout: 20_000 });
   expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('[data-mention]')).toContainText(`Fixture article ${id}`);
   await saveNow(page);

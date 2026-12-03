@@ -1,0 +1,36 @@
+---
+/** A page's layout switcher, its folder (move in or out) and, for a folder, delete. Shown at the top of a page. */
+import Icon from './Icon.astro';
+import { LAYOUTS, type Layout, type PageNode } from '../lib/db';
+
+interface Props { id: string; layout: Layout; folder: string | null; folders: PageNode[] }
+const { id, layout, folder, folders } = Astro.props;
+const here = folders.find((f) => f.id === folder);
+---
+<div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-page-tools>
+  {here && <a href={`/o/${here.id}`} class="inline-flex items-center gap-1.5 text-muted hover:text-ink" data-in-folder><Icon name="folder" size={14} /> {here.title || 'Untitled'}</a>}
+  <form method="post" action={`/api/objects/${id}`} class="flex items-center gap-1.5">
+    <input type="hidden" name="_action" value="set-layout" />
+    <label for="pg-layout" class="text-muted">Layout</label>
+    <select id="pg-layout" name="layout" class="field w-auto py-1 pr-7 text-sm" onchange="this.form.requestSubmit()">
+      {LAYOUTS.map((l) => <option value={l} selected={l === layout}>{l}</option>)}
+    </select>
+    <noscript><button class="btn py-1" type="submit">Apply</button></noscript>
+  </form>
+  {layout !== 'Folder' && folders.length > 0 && (
+    <form method="post" action={`/api/objects/${id}`} class="flex items-center gap-1.5">
+      <input type="hidden" name="_action" value="set-folder" />
+      <label for="pg-folder" class="text-muted">Folder</label>
+      <select id="pg-folder" name="folder" class="field w-auto py-1 pr-7 text-sm" onchange="this.form.requestSubmit()">
+        <option value="" selected={!folder}>None</option>
+        {folders.map((f) => <option value={f.id} selected={f.id === folder}>{f.title || 'Untitled'}</option>)}
+      </select>
+    </form>
+  )}
+  {layout === 'Folder' && (
+    <form method="post" action={`/api/objects/${id}`} onsubmit="return confirm('Delete this folder? Its pages move back out.')">
+      <input type="hidden" name="_action" value="delete-folder" />
+      <button class="text-muted underline-offset-2 hover:text-red-600 hover:underline" type="submit">Delete folder</button>
+    </form>
+  )}
+</div>
