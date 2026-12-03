@@ -7,11 +7,13 @@ import Backlinks from '../../components/Backlinks.astro';
 import TaggedList from '../../components/TaggedList.astro';
 import Snippet from '../../components/Snippet.astro';
 import Editor from '../../components/react/Editor';
-import TaskList from '../../components/TaskList.astro';
-import TaskBoard from '../../components/TaskBoard.astro';
-import { requestTimeZone, todayIn } from '../../lib/format';
+import ContextTasks from '../../components/ContextTasks.astro';
+import Timeline from '../../components/Timeline.astro';
+import JournalEntries from '../../components/JournalEntries.astro';
+import { isIsoDay, requestTimeZone, todayIn } from '../../lib/format';
+import { mondayOf } from '../../lib/goal-week';
 import {
-  getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
+  isPageType, layoutOf, journalEntries, timelineTasks, getSummaries, allTags, splitAliases, collectionsOf, listCollections, listRecent, taskBoard, tasksForObject, taskTypeIdFor, getTypeById, getTypeBySlug, getObject, listObjectsByType, listTypes, markOpened, pickedTags,
 } from '../../lib/db';
 import { editorProps } from '../../lib/editor-props';
 import { isTaskType } from '../../lib/db/tasks';
@@ -57,7 +59,17 @@ const today = todayIn(requestTimeZone(Astro.request));
 const taskTypeId = await taskTypeIdFor(object.workspace_id);
 const contextTasks = isTaskType(type.id) || !taskTypeId ? [] : await tasksForObject(object.workspace_id, object.id);
 // Tasks for this object as a list (default) or a status board (?tasks=board), like Capacities' Tasks tab.
-const tasksAsBoard = Astro.url.searchParams.get('tasks') === 'board';
+// Pages: the layout decides what the page shows first. Document keeps the plain order (notes, then tasks);
+// Checklist and Board lead with the page's tasks; Timeline with the timeline; Journal with its entries.
+const pageLayout = isPageType(type.id) ? layoutOf(object.properties.layout) : null;
+const tasksTop = !!taskTypeId && (pageLayout === 'Checklist' || pageLayout === 'Board');
+const tasksBelow = !isTaskType(type.id) && !!taskTypeId && (pageLayout === null || pageLayout === 'Document');
+const tasksAsBoard = pageLayout === 'Board' || Astro.url.searchParams.get('tasks') === 'board';
+const tlFromParam = Astro.url.searchParams.get('from') ?? '';
+const tlFrom = mondayOf(isIsoDay(tlFromParam) ? tlFromParam : today);
+const tlTasks = pageLayout === 'Timeline' && taskTypeId ? await timelineTasks(object.workspace_id, { ctx: object.id }) : [];
+const entries = pageLayout === 'Journal' ? await journalEntries(object.workspace_id, object.id) : [];
+const journalOf = typeof object.properties._journal === 'string' ? await getObject(object.properties._journal) : null;
 const contextBoard = tasksAsBoard && taskTypeId && contextTasks.length ? await taskBoard(object.workspace_id, object.id) : null;
 const aliasList = splitAliases(object.aliases);
 const [{ refs, types }, allTypes, tags, tagOptions, unlinked, inCollections, typeCollections] = await Promise.all([
@@ -96,12 +108,15 @@ import { coverStyle } from '../../lib/media';
 import RelatedAdd from '../../components/RelatedAdd.astro';
 import { isWeblinkType } from '../../lib/db/weblinks';
 ---
-<Base title={object.title || 'Untitled'} activeTypeId={type.id} activeObjectId={object.id}>
+<Base title={object.title || 'Untitled'} activeTypeId={type.id} activeObjectId={object.id} wide={pageLayout === 'Timeline' || pageLayout === 'Board'}>
   {cover && (
     <div data-cover class="group relative -mx-4 -mt-6 mb-6 h-36 md:-mx-10 md:-mt-14 md:mb-8 md:h-52" style={cover}>
       <CoverPicker objectId={object.id} hasCover label="Change cover"
         class="absolute bottom-2 right-3 rounded-lg bg-card/85 backdrop-blur md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 [&[open]]:opacity-100" />
     </div>
+  )}
+  {journalOf && journalOf.workspace_id === object.workspace_id && (
+    <a href={`/o/${journalOf.id}`} class="mb-2 inline-block text-sm text-muted hover:text-ink" data-journal-back>← {journalOf.title}</a>
   )}
   <div class="flex items-center justify-between gap-3">
     <details class="relative" id="type-menu">
@@ -249,49 +264,25 @@ import { isWeblinkType } from '../../lib/db/weblinks';
     </form>
   )}
 
-  <div class="mt-8">
+  {tasksTop && (
+    <ContextTasks objectId={object.id} workspaceId={object.workspace_id} taskTypeId={taskTypeId!} today={today}
+      contextTasks={contextTasks} contextBoard={contextBoard} tasksAsBoard={tasksAsBoard} lock />
+  )}
+  {pageLayout === 'Timeline' && taskTypeId && (
+    <Timeline tasks={tlTasks} from={tlFrom} today={today} ws={object.workspace_id} typeId={taskTypeId}
+      base={`/o/${object.id}`} ctx={{ id: object.id, title: object.title }} back={`/o/${object.id}?from=${tlFrom}`} />
+  )}
+  {pageLayout === 'Journal' && <JournalEntries pageId={object.id} ws={object.workspace_id} entries={entries} today={today} />}
+  {pageLayout && pageLayout !== 'Document' && (
+    <h2 class="eyebrow mt-10">{pageLayout === 'Journal' ? 'Template for new entries' : 'Notes'}</h2>
+  )}
+  <div class:list={[pageLayout && pageLayout !== 'Document' ? 'mt-2' : 'mt-8']}>
     <Editor client:only="react" saveUrl={`/api/objects/${object.id}/content`} workspaceId={object.workspace_id} taskTypeId={types.find((t) => isTaskType(t.id) && t.enabled)?.id ?? null} initialContent={object.content} refs={refs} types={types} selfId={object.id} />
   </div>
 
-  {!isTaskType(type.id) && taskTypeId && (
-    <section aria-label="Tasks for this" class="mt-12">
-      {contextTasks.length > 0 && (
-        <div class="-mb-6 flex justify-end">
-          <div class="flex gap-1 rounded-lg bg-panel p-1 text-xs" role="group" aria-label="Show tasks as">
-            <a href={`/o/${object.id}`} aria-current={!tasksAsBoard ? 'true' : undefined} class="rounded-md px-2 py-0.5 text-muted aria-[current=true]:bg-card aria-[current=true]:text-ink">List</a>
-            <a href={`/o/${object.id}?tasks=board#tasks`} aria-current={tasksAsBoard ? 'true' : undefined} class="rounded-md px-2 py-0.5 text-muted aria-[current=true]:bg-card aria-[current=true]:text-ink">Board</a>
-          </div>
-        </div>
-      )}
-      <span id="tasks"></span>
-      {contextBoard ? (
-        <>
-          <h2 class="eyebrow mt-8">Tasks</h2>
-          <TaskBoard columns={contextBoard} today={today} />
-        </>
-      ) : (
-        <TaskList today={today} heading="Tasks" always groups={[{ key: 'ctx', label: 'Tasks', items: contextTasks }]} hideContext={object.id} />
-      )}
-      <form method="post" action="/api/objects" class="mt-2 flex gap-2">
-        <input type="hidden" name="typeId" value={taskTypeId} />
-        <input type="hidden" name="workspaceId" value={object.workspace_id} />
-        <input type="hidden" name="context" value={object.id} />
-        <input type="hidden" name="back" value={`/o/${object.id}`} />
-        <input name="title" required autocomplete="off" placeholder="New task for this… (try “!! friday”)" aria-label="New task for this object" class="field flex-1 py-1.5 text-sm" />
-        <button class="btn py-1.5" type="submit">Add</button>
-      </form>
-      <form method="post" data-link-task class="mt-2 flex items-center gap-2 text-sm"
-        data-ws={object.workspace_id} data-task-type={taskTypeId} data-linked={contextTasks.map((t) => t.id).join(',')}>
-        <input type="hidden" name="_action" value="add-context" />
-        <input type="hidden" name="objectId" value={object.id} />
-        <input type="hidden" name="back" value={`/o/${object.id}`} />
-        <Icon name="link" size={14} class="shrink-0 text-muted" />
-        <span class="min-w-0 flex-1">
-          <input id="link-task" aria-label="Link an existing task" placeholder="Link an existing task…"
-            class="w-full rounded-md bg-transparent px-1.5 py-1 text-sm text-muted placeholder:text-muted focus:bg-card focus:text-ink focus:outline-none focus:ring-1 focus:ring-line" />
-        </span>
-      </form>
-    </section>
+  {tasksBelow && taskTypeId && (
+    <ContextTasks objectId={object.id} workspaceId={object.workspace_id} taskTypeId={taskTypeId} today={today}
+      contextTasks={contextTasks} contextBoard={contextBoard} tasksAsBoard={tasksAsBoard} />
   )}
 
   {!isTag && <Backlinks targetId={object.id} targetTitle={object.title} />}

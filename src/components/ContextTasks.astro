@@ -1,0 +1,60 @@
+---
+/**
+ * An object's tasks (the tasks that have it as Context): a list or a status board, "+ new task" and
+ * "Link an existing task". On a page with the Board layout the view is fixed (`lock`).
+ */
+import TaskList from './TaskList.astro';
+import TaskBoard from './TaskBoard.astro';
+import Icon from './Icon.astro';
+import type { TaskRow } from '../lib/db';
+
+interface Props {
+  objectId: string;
+  workspaceId: string;
+  taskTypeId: string;
+  today: string;
+  contextTasks: TaskRow[];
+  contextBoard: Parameters<typeof TaskBoard>[0] extends { columns: infer C } ? C | null : never;
+  tasksAsBoard: boolean;
+  lock?: boolean;
+}
+const { objectId, workspaceId, taskTypeId, today, contextTasks, contextBoard, tasksAsBoard, lock = false } = Astro.props;
+---
+  <section aria-label="Tasks for this" class={lock ? 'mt-8' : 'mt-12'}>
+    {contextTasks.length > 0 && !lock && (
+      <div class="-mb-6 flex justify-end">
+        <div class="flex gap-1 rounded-lg bg-panel p-1 text-xs" role="group" aria-label="Show tasks as">
+          <a href={`/o/${objectId}`} aria-current={!tasksAsBoard ? 'true' : undefined} class="rounded-md px-2 py-0.5 text-muted aria-[current=true]:bg-card aria-[current=true]:text-ink">List</a>
+          <a href={`/o/${objectId}?tasks=board#tasks`} aria-current={tasksAsBoard ? 'true' : undefined} class="rounded-md px-2 py-0.5 text-muted aria-[current=true]:bg-card aria-[current=true]:text-ink">Board</a>
+        </div>
+      </div>
+    )}
+    <span id="tasks"></span>
+    {contextBoard ? (
+      <>
+        <h2 class="eyebrow mt-8">Tasks</h2>
+        <TaskBoard columns={contextBoard} today={today} />
+      </>
+    ) : (
+      <TaskList today={today} heading="Tasks" always groups={[{ key: 'ctx', label: 'Tasks', items: contextTasks }]} hideContext={objectId} />
+    )}
+    <form method="post" action="/api/objects" class="mt-2 flex gap-2">
+      <input type="hidden" name="typeId" value={taskTypeId} />
+      <input type="hidden" name="workspaceId" value={workspaceId} />
+      <input type="hidden" name="context" value={objectId} />
+      <input type="hidden" name="back" value={`/o/${objectId}`} />
+      <input name="title" required autocomplete="off" placeholder="New task for this… (try “!! friday”)" aria-label="New task for this object" class="field flex-1 py-1.5 text-sm" />
+      <button class="btn py-1.5" type="submit">Add</button>
+    </form>
+    <form method="post" data-link-task class="mt-2 flex items-center gap-2 text-sm"
+      data-ws={workspaceId} data-task-type={taskTypeId} data-linked={contextTasks.map((t) => t.id).join(',')}>
+      <input type="hidden" name="_action" value="add-context" />
+      <input type="hidden" name="objectId" value={objectId} />
+      <input type="hidden" name="back" value={`/o/${objectId}`} />
+      <Icon name="link" size={14} class="shrink-0 text-muted" />
+      <span class="min-w-0 flex-1">
+        <input id="link-task" aria-label="Link an existing task" placeholder="Link an existing task…"
+          class="w-full rounded-md bg-transparent px-1.5 py-1 text-sm text-muted placeholder:text-muted focus:bg-card focus:text-ink focus:outline-none focus:ring-1 focus:ring-line" />
+      </span>
+    </form>
+  </section>

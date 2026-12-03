@@ -219,6 +219,26 @@ Do not copy Capacities assets, icons, logo or wording.
   - Accent color per workspace (`settings.accent`, `ACCENTS` in db/workspaces.ts; set on /workspaces): Base injects
     `--primary`/`--primary-ink` overrides for light and dark. Celebration: ticking the last open task of a day's list
     sends `kb:all-done`; Base shows a short note (no animation with reduced motion).
+- Timeline and pages (batch 3; migration 0020 adds Task "Depends on" and the starter type Page; the app works without it,
+  with no dependencies and no Page type):
+  - Scheduling is pure (`src/lib/schedule.ts`, unit-tested in `tests/schedule.spec.ts`): working days Mon-Fri; a task is
+    its Estimate in work days (minutes / the work day, rounded up, min 1; no estimate = 1). `planForward(tasks, start)`,
+    `planBack(tasks, due)` (last tasks end on the due date or the Friday before), `conflicts()` (starts on or before what
+    it waits for ends). Loops throw 'loop'. Estimates are hours/minutes only ("16h"); "2d" is not read (it would eat
+    "3D printer").
+  - `Timeline.astro`: four weeks, bars from Date to Deadline (else Date), weekends shaded, "after X" under a task (red
+    when it starts too early), `[`/`]` page. Tasks › Timeline (`?from=`, `?ctx=` picks a goal/project/page with the
+    search picker) and the Timeline page layout share it. With a ctx: "Plan" (`POST /api/tasks/plan`: that object's open
+    tasks via Context; back from a due date or forward from a start date; sets Date and Deadline in one batch and puts
+    `_postponed` back so planning is not counted as pushing) and "Add a task". Queries in `src/lib/db/timeline.ts`.
+  - Pages: type Page with a Layout select (Document, Checklist, Journal, Board, Timeline), chosen when creating on
+    /t/page (`PageCreate.astro`, `POST /api/objects` with `layout`). The object page leads with the layout:
+    Checklist and Board show the page's tasks first (`ContextTasks.astro`, Board locked to columns, wide), Timeline the
+    timeline (wide), Journal the entries (`JournalEntries.astro`, `journalEntryFor`: one entry per day, a Note with hidden
+    `_journal` = page id and `_date`; the page's own text is the template; entries link back with a breadcrumb),
+    Document is the plain page. The notes editor stays below as "Notes". Items are tasks that have the page as Context.
+  - Calendar block (`/ Calendar`, `monthCalendar`): a month of the tasks that have this note as Context, by Date
+    (`GET /api/objects/:id/calendar?month=`), "+" on a day adds one for the note. Needs the note to exist (selfId).
 - Custom domain: `kb.ymar.nl` is attached to the Worker and protected by Access (Managed OAuth). Add a hostname to
   the Worker only after it is in the same Access application; otherwise it serves the app unprotected.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.
@@ -376,8 +396,9 @@ Ranked by value for daily use. SCHEMA items need the SQL approved first.
 
 - [x] Estimates, day capacity, pushed-task triage, wrap up the day (batch 1).
 - [x] Week planner, routines on chosen days, week numbers and past weeks, accent color, celebration (batch 2).
-- [ ] Timeline (Gantt) with dependencies; plan back from a deadline or forward from a start (batch 3).
-- [ ] Month calendar block inside a note, showing that note's tasks by date (batch 3).
+- [x] Timeline (Gantt) with dependencies; plan back from a deadline or forward from a start (batch 3).
+- [x] Month calendar block inside a note, showing that note's tasks by date (batch 3).
+- [x] Pages with a layout: Document, Checklist, Journal, Board, Timeline (batch 3).
 - [ ] Social planner: posts per platform with weekly targets and an ideas pile (batch 4).
 - [ ] Undo for task actions (drop, move, wrap up) (batch 4).
 - [ ] WebMCP: tools for in-browser agents on the page (batch 4).

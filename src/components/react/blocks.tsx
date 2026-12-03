@@ -9,7 +9,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { TypeTile } from './TypeTile';
 
 /** The document's workspace, so pickers only offer objects and views from it. */
-export const EditorEnv = createContext<{ workspaceId: string }>({ workspaceId: '' });
+export const EditorEnv = createContext<{ workspaceId: string; selfId?: string | null; taskTypeId?: string | null }>({ workspaceId: '' });
 
 interface Hit {
   id: string;
@@ -367,4 +367,100 @@ export const BlockRefBlock = createReactBlockSpec(
         onPick={(objectId, blockId) => editor.updateBlock(block, { props: { objectId, blockId } })} />
     ),
   },
+);
+
+/* ---------- month calendar ---------- */
+
+interface DatedTask { id: string; title: string; done: number; date: string }
+
+const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDaysIso = (s: string, n: number) => {
+  const d = new Date(`${s}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** A month grid of the tasks that have this note as Context, by their Date. "+" on a day adds one for the note. */
+function MonthCalendarView() {
+  const { workspaceId, selfId, taskTypeId } = useContext(EditorEnv);
+  const today = isoOf(new Date());
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [tasks, setTasks] = useState<DatedTask[]>([]);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!selfId) return;
+    let live = true;
+    fetch(`/api/objects/${selfId}/calendar?month=${month}`)
+      .then(async (r) => (r.ok ? ((await r.json()) as { tasks: DatedTask[] }) : null))
+      .then((d) => live && d && setTasks(d.tasks))
+      .catch(() => {});
+    return () => { live = false; };
+  }, [selfId, month, tick]);
+
+  const first = `${month}-01`;
+  const start = addDaysIso(first, -((new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const days = Array.from({ length: 42 }, (_, i) => addDaysIso(start, i));
+  const label = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${first}T00:00:00Z`));
+  const shift = (n: number) => {
+    const [y, m] = month.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + n, 1));
+    setMonth(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  };
+  const add = async (date: string, title: string) => {
+    if (!title.trim() || !selfId || !taskTypeId) return;
+    const r = await fetch('/api/objects', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ typeId: taskTypeId, title: title.trim(), workspaceId, context: selfId, date }),
+    }).catch(() => null);
+    if (r?.ok) { setAdding(null); setTick((t) => t + 1); }
+  };
+
+  return (
+    <div className={`${shell} select-text p-3`} contentEditable={false} data-month-calendar>
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" aria-label="Previous month" onClick={() => shift(-1)} className="rounded-md px-2 py-1 text-muted hover:bg-hover hover:text-ink">‹</button>
+        <span className="text-sm font-semibold">{label}</span>
+        <button type="button" aria-label="Next month" onClick={() => shift(1)} className="rounded-md px-2 py-1 text-muted hover:bg-hover hover:text-ink">›</button>
+      </div>
+      {!selfId ? (
+        <p className="px-2 py-4 text-center text-sm text-muted">Write something first: this calendar shows the tasks you add for this note.</p>
+      ) : (
+        <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => <div key={w} className="bg-panel py-1 text-center text-[10px] uppercase text-muted">{w}</div>)}
+          {days.map((d) => {
+            const list = tasks.filter((t) => t.date === d);
+            const out = d.slice(0, 7) !== month;
+            return (
+              <div key={d} data-cal-day={d} className={`group min-h-14 p-1 ${out ? 'bg-panel text-muted/60' : 'bg-card'} ${d === today ? 'ring-1 ring-inset ring-ink/40' : ''}`}>
+                <div className="flex items-center justify-between">
+                  <span className="tabular-nums">{Number(d.slice(8))}</span>
+                  {taskTypeId && <button type="button" aria-label={`Add a task on ${d}`} onClick={() => setAdding(adding === d ? null : d)} className="rounded px-1 text-muted opacity-0 hover:bg-hover hover:text-ink focus:opacity-100 group-hover:opacity-100">+</button>}
+                </div>
+                {list.slice(0, 3).map((t) => (
+                  <a key={t.id} href={`/o/${t.id}`} onClick={(e) => { e.preventDefault(); window.location.href = `/o/${t.id}`; }}
+                    className={`mt-0.5 block truncate rounded bg-panel px-1 py-0.5 leading-tight hover:underline ${t.done ? 'text-muted line-through' : ''}`} title={t.title}>{t.title}</a>
+                ))}
+                {list.length > 3 && <span className="block px-1 text-[10px] text-muted">+{list.length - 3} more</span>}
+                {adding === d && (
+                  <input autoFocus aria-label={`New task for ${d}`} placeholder="Task…" className="mt-0.5 w-full rounded border border-line bg-card px-1 py-0.5 text-xs focus:outline-none"
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') { e.preventDefault(); void add(d, (e.target as HTMLInputElement).value); }
+                      if (e.key === 'Escape') setAdding(null);
+                    }} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const MonthCalendarBlock = createReactBlockSpec(
+  { type: 'monthCalendar', propSchema: {}, content: 'none' },
+  { render: () => <MonthCalendarView /> },
 );

@@ -1,0 +1,167 @@
+---
+/**
+ * Timeline (Gantt): tasks as bars from their Date to their Deadline over four weeks, weekends shaded.
+ * "Depends on" shows under a task, in red when the task starts before what it waits for has ended.
+ * With a `ctx` (a goal, project or page) the plan form lays that object's open tasks out on working days,
+ * backward from a due date or forward from a start date, from their estimates and dependencies.
+ */
+import Icon from './Icon.astro';
+import DatePicker from './DatePicker.astro';
+import { addDays } from '../lib/format';
+import { formatMinutes } from '../lib/duration';
+import { conflicts } from '../lib/schedule';
+import type { TimelineTask } from '../lib/db';
+
+interface Props {
+  tasks: TimelineTask[];
+  /** Monday of the first week shown. */
+  from: string;
+  today: string;
+  /** Links for earlier/later; `from=` is added. */
+  base: string;
+  ctx?: { id: string; title: string } | null;
+  /** Let the reader pick which goal/project/page to show (Tasks page); pages fix their own. */
+  pickCtx?: boolean;
+  ws: string;
+  typeId: string;
+  /** Where forms return to. */
+  back: string;
+}
+const { tasks, from, today, base, ctx = null, pickCtx = false, ws, typeId, back } = Astro.props;
+const WEEKS = 4;
+const N = WEEKS * 7;
+const days = Array.from({ length: N }, (_, i) => addDays(from, i));
+const to = days[N - 1];
+const idx = (iso: string) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+const link = (f: string) => `${base}${base.includes('?') ? '&' : '?'}from=${f}`;
+const fmt = (iso: string, opt: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...opt, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+const isWeekend = (iso: string) => [0, 6].includes(new Date(`${iso}T00:00:00Z`).getUTCDay());
+
+const shown = tasks.filter((t) => t.start <= to && t.end >= from);
+const bad = conflicts(tasks);
+const byId = new Map(tasks.map((t) => [t.id, t]));
+const todayIdx = idx(today);
+const range = `${fmt(from, { day: 'numeric', month: 'short' })} – ${fmt(to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+// Week header cells: Monday's date over its seven columns.
+const weekStarts = Array.from({ length: WEEKS }, (_, i) => addDays(from, i * 7));
+---
+<section data-timeline aria-label="Timeline" class="mt-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="text-sm font-semibold">{range}</p>
+    <div class="flex items-center gap-1.5">
+      <a href={link(addDays(from, -28))} class="btn px-2" aria-label="Earlier" data-prev><Icon name="chevron-left" size={16} /></a>
+      <a href={link(addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)))} class="btn">Today</a>
+      <a href={link(addDays(from, 28))} class="btn px-2" aria-label="Later" data-next><Icon name="chevron-right" size={16} /></a>
+    </div>
+  </div>
+
+  {pickCtx && (
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <span class="text-muted">Show the tasks of</span>
+      <span class="relative inline-block">
+        <input id="tl-ctx" data-ctx-pick data-ws={ws} aria-label="Pick a goal, project or page" placeholder={ctx ? ctx.title : 'any goal, project or page…'}
+          class="w-56 rounded-md border border-line bg-card px-2 py-1 text-sm placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-line" />
+      </span>
+      {ctx && <a href="/tasks?tab=timeline" class="text-xs text-muted underline-offset-2 hover:text-ink hover:underline">Show all</a>}
+    </div>
+  )}
+
+  <div class="mt-3 overflow-x-auto rounded-xl border border-line bg-card" data-grid>
+    <div class="grid min-w-[44rem]" style={`grid-template-columns: 11rem repeat(${N}, minmax(1.5rem, 1fr));`}>
+      <div class="sticky left-0 z-10 border-b border-line bg-card"></div>
+      {weekStarts.map((w) => (
+        <div class="border-b border-l border-line px-1.5 py-1 text-[11px] text-muted" style="grid-column: span 7;">Week of {fmt(w, { day: 'numeric', month: 'short' })}</div>
+      ))}
+      <div class="sticky left-0 z-10 border-b border-line bg-card"></div>
+      {days.map((d, i) => (
+        <div class:list={['border-b border-l border-line py-0.5 text-center text-[10px] tabular-nums', isWeekend(d) ? 'bg-panel text-muted/70' : 'text-muted', i === todayIdx && 'font-bold text-ink']}
+          title={fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}>{fmt(d, { day: 'numeric' })}</div>
+      ))}
+
+      {shown.length === 0 && (
+        <p class="col-span-full px-4 py-8 text-center text-sm text-muted" style={`grid-column: 1 / span ${N + 1};`}>
+          {ctx ? 'No dated tasks for this in these weeks.' : 'No dated tasks in these weeks.'} Give a task a Date (and a Deadline) to see it here.
+        </p>
+      )}
+
+      {shown.map((t, row) => {
+        const s = Math.max(0, idx(t.start));
+        const e = Math.min(N - 1, idx(t.end));
+        const waits = t.deps.map((id) => byId.get(id)).filter((x): x is TimelineTask => !!x);
+        const late = bad.has(t.id);
+        return (
+          <>
+            <div class="sticky left-0 z-10 min-w-0 border-t border-line bg-card px-2.5 py-1.5" style={`grid-row: ${row + 3};`} data-row={t.id}>
+              <a href={`/o/${t.id}`} class:list={['block truncate text-sm hover:underline', t.done && 'text-muted line-through']}>{t.title || 'Untitled'}</a>
+              {waits.length > 0 && (
+                <span class:list={['block truncate text-[11px]', late ? 'text-red-600' : 'text-muted']} data-deps title={waits.map((w) => w.title).join(', ')}>
+                  ↳ after {waits.map((w) => w.title).join(', ')}{late && ' · starts too early'}
+                </span>
+              )}
+            </div>
+            {days.map((d, i) => (
+              <div class:list={['border-l border-t border-line', isWeekend(d) && 'bg-panel/70', i === todayIdx && 'bg-ink/5']} style={`grid-row: ${row + 3}; grid-column: ${i + 2};`}></div>
+            ))}
+            <a href={`/o/${t.id}`} data-bar={t.id} data-late={late ? 'true' : undefined}
+              title={`${t.title}: ${fmt(t.start, { day: 'numeric', month: 'short' })}${t.end !== t.start ? ` – ${fmt(t.end, { day: 'numeric', month: 'short' })}` : ''}${t.estimate ? ` · ${formatMinutes(t.estimate)}` : ''}`}
+              class:list={['z-[1] m-1 flex items-center overflow-hidden rounded-md px-1.5 text-[11px] font-medium leading-none', t.done ? 'bg-ink/15 text-muted' : late ? 'bg-red-500/80 text-white' : 'bg-primary text-primary-ink']}
+              style={`grid-row: ${row + 3}; grid-column: ${s + 2} / ${e + 3};`}>
+              {e - s >= 1 && <span class="truncate">{t.title}</span>}
+            </a>
+          </>
+        );
+      })}
+    </div>
+  </div>
+
+  {ctx && (
+    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+      <form method="post" action="/api/tasks/plan" class="rounded-xl border border-line bg-card p-3.5" data-plan-form>
+        <input type="hidden" name="ctx" value={ctx.id} />
+        <input type="hidden" name="workspaceId" value={ws} />
+        <input type="hidden" name="back" value={back} />
+        <h3 class="text-sm font-semibold">Plan the tasks of “{ctx.title}”</h3>
+        <p class="mt-1 text-xs text-muted">Lays the open tasks out on working days from their estimates and “Depends on”. It sets Date and Deadline.</p>
+        <div class="mt-3 space-y-2 text-sm">
+          <label class="flex items-center gap-2"><input type="radio" name="mode" value="back" checked class="accent-[var(--ink)]" /> Back from a due date</label>
+          <label class="flex items-center gap-2"><input type="radio" name="mode" value="forward" class="accent-[var(--ink)]" /> Forward from a start date</label>
+          <DatePicker mode="field" name="date" value={today} today={today} label="Plan date" class="w-full" />
+        </div>
+        <button class="btn-primary mt-3 py-1.5" type="submit">Plan</button>
+      </form>
+      <form method="post" action="/api/objects" class="rounded-xl border border-line bg-card p-3.5" data-timeline-add>
+        <input type="hidden" name="typeId" value={typeId} />
+        <input type="hidden" name="workspaceId" value={ws} />
+        <input type="hidden" name="context" value={ctx.id} />
+        <input type="hidden" name="date" value={today} />
+        <input type="hidden" name="back" value={back} />
+        <h3 class="text-sm font-semibold">Add a task</h3>
+        <p class="mt-1 text-xs text-muted">Try “Design review 16h” (a work day is 8h), “Draft 4h friday” or “!! Ship”. Fill in “Depends on” on the task afterwards.</p>
+        <div class="mt-3 flex gap-2">
+          <input name="title" required autocomplete="off" aria-label="New task" placeholder="New task…" class="field min-w-0 flex-1 py-1.5 text-sm" />
+          <button class="btn py-1.5" type="submit">Add</button>
+        </div>
+      </form>
+    </div>
+  )}
+</section>
+
+<script>
+  import { attachObjectSearch } from '../scripts/object-search';
+  const pick = document.querySelector<HTMLInputElement>('[data-ctx-pick]');
+  if (pick) {
+    attachObjectSearch(pick, {
+      ws: pick.dataset.ws!,
+      onPick: (hit) => { location.href = `/tasks?tab=timeline&ctx=${hit.id}`; },
+    });
+  }
+  // [ and ] page earlier/later; not while typing.
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    const go = (sel: string) => { const a = document.querySelector<HTMLAnchorElement>(`[data-timeline] ${sel}`); if (a) { e.preventDefault(); location.href = a.href; } };
+    if (e.key === '[') go('[data-prev]');
+    else if (e.key === ']') go('[data-next]');
+  });
+</script>

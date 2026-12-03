@@ -48,7 +48,9 @@ test('@ with a URL saves the link and inserts a mention', async ({ page, request
   await page.keyboard.type('@');
   await page.keyboard.insertText(fixture(id));
   await expect(page.locator('.bn-suggestion-menu-item[aria-selected=true]')).toContainText('Save link');
+  const saved = page.waitForResponse((r) => r.url().includes('/api/weblinks'), { timeout: 30_000 });
   await page.keyboard.press('Enter');
+  expect((await saved).ok()).toBeTruthy();
   await expect(page.locator('[data-mention]')).toContainText(`Fixture article ${id}`);
   await saveNow(page);
 });

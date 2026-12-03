@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { isWeblinkType, getObject, createObject, findByTitle, findDay, getSummaries, getTypeById, isTaskType, saveProperties, typeBelongsTo } from '../../../lib/db';
+import { isPageType, layoutOf, isWeblinkType, getObject, createObject, findByTitle, findDay, getSummaries, getTypeById, isTaskType, saveProperties, typeBelongsTo } from '../../../lib/db';
 import { parseTaskTitle } from '../../../lib/task-logic';
 import type { PropertyValue } from '../../../lib/schema';
 import { isIsoDay, requestTimeZone, todayIn } from '../../../lib/format';
@@ -16,7 +16,7 @@ import { saveWeblink } from '../../../lib/weblink-save';
 export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const isJson = request.headers.get('content-type')?.includes('application/json');
   const input = isJson
-    ? ((await request.json().catch(() => ({}))) as { typeId?: string; title?: string; workspaceId?: string; date?: string; back?: string; context?: string; relKey?: string; relTo?: string })
+    ? ((await request.json().catch(() => ({}))) as { typeId?: string; title?: string; workspaceId?: string; date?: string; back?: string; context?: string; relKey?: string; relTo?: string; layout?: string })
     : Object.fromEntries(await request.formData());
   const ws = resolveWs(locals, input.workspaceId ? String(input.workspaceId) : null);
   const typeId = String(input.typeId ?? '');
@@ -62,6 +62,8 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     if (context) properties.context = [context];
   }
   if (type.day_key && isIsoDay(date)) properties[type.day_key] = date;
+  // A new Page picks its layout (Document, Checklist, Journal, Board, Timeline).
+  if (isPageType(type.id) && type.properties.some((p) => p.key === 'layout')) properties.layout = layoutOf(input.layout);
   // "+ Type" on an object page: fill a relation property with that object (same workspace only).
   const relKey = String(input.relKey ?? '');
   const relTo = String(input.relTo ?? '');

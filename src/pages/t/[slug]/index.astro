@@ -76,6 +76,8 @@ const filterRows = [...params.filters, { key: '', op: 'contains' as const, value
 const kindOf = (key: string) => (key === 'title' ? 'text' : defs.find((d) => d.key === key)?.kind ?? 'text');
 const hasFilters = params.filters.length > 0 || params.sort.key !== 'updated' || hasMore(params);
 import TypeBoard from '../../../components/TypeBoard.astro';
+import PageCreate from '../../../components/PageCreate.astro';
+import { isPageType } from '../../../lib/db';
 ---
 <Base title={type.name} activeTypeId={type.id} wide={params.view === 'board' || params.view === 'table'}>
   <div class="flex items-center gap-4">
@@ -99,6 +101,8 @@ import TypeBoard from '../../../components/TypeBoard.astro';
       <DatePicker mode="navigate" value={today} today={today} label="Open the note for a date" class="min-w-[14rem] flex-1 sm:flex-none" />
       <a href="/" class="btn-primary"><Icon name="calendar" size={16} /> Open today</a>
     </div>
+  ) : isPageType(type.id) ? (
+    <div class:list={[!type.enabled && 'hidden']}><PageCreate typeId={type.id} ws={Astro.locals.workspace.id} /></div>
   ) : (
   <form method="post" action="/api/objects" class:list={['mt-8 flex gap-2', !type.enabled && 'hidden']}>
     <input type="hidden" name="typeId" value={type.id} />

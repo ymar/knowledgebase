@@ -291,3 +291,19 @@ export async function weekPlan(ws: string, monday: string, sunday: string): Prom
   ]);
   return { planned: planned.results as TaskRow[], unplanned: unplanned.results as TaskRow[], earlier: earlier.results as TaskRow[] };
 }
+
+export interface DatedTask { id: string; title: string; done: number; date: string }
+
+/** Tasks that have `objectId` as Context and a Date in [from, to]: the note's calendar block. */
+export async function tasksForObjectBetween(ws: string, objectId: string, from: string, to: string): Promise<DatedTask[]> {
+  const { results } = await db()
+    .prepare(`SELECT o.id, o.title, COALESCE(json_extract(o.properties, '$.done'), 0) AS done, json_extract(o.properties, '$.date') AS date
+              FROM objects o JOIN types t ON t.id = o.type_id
+              WHERE o.workspace_id = ? AND o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+                AND json_extract(o.properties, '$.date') BETWEEN ? AND ?
+                AND EXISTS (SELECT 1 FROM json_each(o.properties, '$.context') c WHERE c.value = ?)
+              ORDER BY date, done, o.created_at LIMIT 400`)
+    .bind(ws, from, to, objectId)
+    .all<DatedTask>();
+  return results;
+}

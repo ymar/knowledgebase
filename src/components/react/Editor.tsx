@@ -12,7 +12,7 @@ import { BlockNoteView } from '@blocknote/mantine';
 import { codeBlockOptions, syntaxHighlighter } from '@blocknote/code-block';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { TypeTile } from './TypeTile';
-import { BlockRefBlock, ColumnsBlock, EditorEnv, MathBlock, ObjectCardBlock, QueryBlock } from './blocks';
+import { BlockRefBlock, ColumnsBlock, EditorEnv, MathBlock, MonthCalendarBlock, ObjectCardBlock, QueryBlock } from './blocks';
 
 export interface TypeInfo {
   id: string;
@@ -112,6 +112,7 @@ const schema = BlockNoteSchema.create({
     math: MathBlock(),
     columns: ColumnsBlock(),
     blockRef: BlockRefBlock(),
+    monthCalendar: MonthCalendarBlock(),
   },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention: Mention },
 });
@@ -421,6 +422,14 @@ export default function Editor(props: {
       onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'blockRef' } as never),
     },
     {
+      title: 'Calendar',
+      subtext: "A month of this note's tasks, by date",
+      aliases: ['calendar', 'month', 'dates', 'schedule'],
+      group: 'Embeds',
+      icon: <TypeTile icon="calendar" color="#78716c" size={22} />,
+      onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'monthCalendar' } as never),
+    },
+    {
       title: 'Math',
       subtext: 'A formula in TeX',
       aliases: ['math', 'tex', 'latex', 'formula', 'equation', 'katex'],
@@ -531,7 +540,7 @@ export default function Editor(props: {
   );
 
   return (
-    <EditorEnv.Provider value={{ workspaceId: props.workspaceId }}>
+    <EditorEnv.Provider value={{ workspaceId: props.workspaceId, selfId: props.selfId, taskTypeId: props.taskTypeId }}>
     <RefsContext.Provider value={{ refs, types: typesById }}>
       <div className="editor-shell" ref={shellRef}>
         <BlockNoteView editor={editor} onChange={onChange} slashMenu={false} theme={theme}>

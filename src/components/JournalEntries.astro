@@ -1,0 +1,35 @@
+---
+/** A Journal page: one entry per day, newest first. The page's own text is the template new entries start from. */
+import type { JournalEntry } from '../lib/db';
+import { dayLabel } from '../lib/format';
+
+interface Props { pageId: string; ws: string; entries: JournalEntry[]; today: string }
+const { pageId, ws, entries, today } = Astro.props;
+const hasToday = entries.some((e) => e.date === today);
+---
+<section aria-label="Journal entries" class="mt-8" data-journal>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 class="eyebrow">Entries <span class="ml-1 tabular-nums">{entries.length}</span></h2>
+    <form method="post" action="/api/journal">
+      <input type="hidden" name="page" value={pageId} />
+      <input type="hidden" name="workspaceId" value={ws} />
+      <button class="btn-primary py-1.5" type="submit" data-new-entry>{hasToday ? "Open today's entry" : "New entry for today"}</button>
+    </form>
+  </div>
+  {entries.length === 0 ? (
+    <p class="mt-4 rounded-xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">
+      No entries yet. Write the prompts you want in the notes below (for example “Grateful for…”): every new entry starts from that text.
+    </p>
+  ) : (
+    <ul class="mt-4 grid gap-3 sm:grid-cols-2">
+      {entries.map((e) => (
+        <li>
+          <a href={`/o/${e.id}`} class="card flex h-full flex-col p-4" data-entry={e.id}>
+            <span class="text-sm font-semibold">{e.date ? dayLabel(e.date) : e.title}</span>
+            <span class="mt-2 line-clamp-4 text-sm leading-relaxed text-ink/70">{e.excerpt || 'Empty so far.'}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )}
+</section>

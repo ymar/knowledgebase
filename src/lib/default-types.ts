@@ -30,6 +30,7 @@ export const DEFAULT_TYPES: {
       { key: 'repeat_days', label: 'Repeat on', kind: 'multiselect', options: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
       { key: 'repeat_from', label: 'Repeat from', kind: 'select', options: ['Schedule', 'Completion'] },
       { key: 'estimate', label: 'Estimate', kind: 'duration' },
+      { key: 'depends', label: 'Depends on', kind: 'relation', multiple: true, target: 'task' },
     ],
   },
   {
@@ -74,6 +75,12 @@ export const DEFAULT_TYPES: {
       { key: 'week', label: 'Week of', kind: 'date' },
       { key: 'parent', label: 'Part of', kind: 'relation', target: 'goal' },
       { key: 'target', label: 'Target date', kind: 'date' },
+    ],
+  },
+  {
+    id: 'type_page', name: 'Page', slug: 'page', icon: 'layout', color: '#475569', sort: 8,
+    properties: [
+      { key: 'layout', label: 'Layout', kind: 'select', options: ['Document', 'Checklist', 'Journal', 'Board', 'Timeline'] },
     ],
   },
 ];
