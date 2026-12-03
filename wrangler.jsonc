@@ -1,6 +1,8 @@
 {
   "name": "knowledgebase",
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  "main": "./src/worker.ts",
+  // Daily database backup to R2 at 03:17 UTC (src/worker.ts -> src/lib/backup.ts).
+  "triggers": { "crons": ["17 3 * * *"] },
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },

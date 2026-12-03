@@ -59,8 +59,39 @@ export async function listFileKeys(): Promise<{ key: string; size: number; uploa
   let cursor: string | undefined;
   do {
     const page = await bucket().list({ cursor, limit: 1000 });
-    for (const o of page.objects) out.push({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString() });
+    for (const o of page.objects) if (!o.key.startsWith(BACKUP_PREFIX)) out.push({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString() });
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return out;
+}
+
+/* ---------- database backups (JSON exports kept in R2 under _backups/) ---------- */
+
+export const BACKUP_PREFIX = '_backups/';
+
+export async function putBackup(name: string, json: string): Promise<string> {
+  const key = `${BACKUP_PREFIX}${name}`;
+  await bucket().put(key, json, {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+    customMetadata: { name },
+  });
+  return key;
+}
+
+/** Stored backups, newest first. */
+export async function listBackups(): Promise<{ key: string; size: number; uploaded: string }[]> {
+  const out: { key: string; size: number; uploaded: string }[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await bucket().list({ prefix: BACKUP_PREFIX, cursor, limit: 1000 });
+    for (const o of page.objects) out.push({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString() });
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return out.sort((a, b) => b.key.localeCompare(a.key));
+}
+
+/** Removes backups only (never uploads). */
+export async function deleteBackups(keys: string[]): Promise<void> {
+  const own = keys.filter((k) => k.startsWith(BACKUP_PREFIX));
+  if (own.length) await bucket().delete(own);
 }
