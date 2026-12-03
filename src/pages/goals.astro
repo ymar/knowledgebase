@@ -1,0 +1,291 @@
+---
+/**
+ * Goals: weekly goals that serve longer-running meta goals.
+ * - This week (?week=YYYY-MM-DD): the week's focus line, its weekly goals (tick to mark achieved),
+ *   each meta goal's progress this week (tasks via Context), what got nothing, and a short review.
+ * - All goals (?tab=all): meta goals by status, with their weekly goals over time.
+ */
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import TypeTile from '../components/TypeTile.astro';
+import { goalTypeFor, getTypeById } from '../lib/db';
+import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
+import { buildWeek, isOpenGoal, mondayOf } from '../lib/goal-week';
+
+const ws = Astro.locals.workspace.id;
+const today = todayIn(requestTimeZone(Astro.request));
+const typeId = await goalTypeFor(ws);
+const goalType = typeId ? await getTypeById(typeId) : null;
+const tab = Astro.url.searchParams.get('tab') === 'all' ? 'all' : 'week';
+const weekParam = Astro.url.searchParams.get('week') ?? '';
+const monday = mondayOf(isIsoDay(weekParam) ? weekParam : today);
+const thisMonday = mondayOf(today);
+const plan = typeId ? await buildWeek(ws, monday) : null;
+const notice = Astro.url.searchParams.get('notice');
+const back = `${Astro.url.pathname}${Astro.url.search.replace(/([?&])notice=[^&]*/, '$1').replace(/[?&]$/, '')}`;
+
+const fmt = (iso: string, opt: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...opt, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+const range = plan ? `${fmt(plan.monday, { day: 'numeric', month: 'short' })} – ${fmt(plan.sunday, { day: 'numeric', month: 'short', year: 'numeric' })}` : '';
+const when = monday === thisMonday ? 'This week' : monday < thisMonday ? 'Past week' : 'Upcoming week';
+const pct = plan && plan.alignment.total ? Math.round((plan.alignment.linked / plan.alignment.total) * 100) : null;
+const metaOptions = plan ? plan.allGoals.filter((g) => !g.week && isOpenGoal(g)) : [];
+
+// All goals: meta goals by status, each with its weekly goals (newest first).
+const STATUSES = ['Active', 'Paused', 'Achieved', 'Dropped'] as const;
+const metaAll = plan ? plan.allGoals.filter((g) => !g.week) : [];
+const weeklyOf = (id: string) => (plan ? plan.allGoals.filter((g) => g.week && g.parent === id).sort((a, b) => (b.week ?? '').localeCompare(a.week ?? '')) : []);
+const goalColor = goalType?.color ?? '#d97706';
+---
+<Base title="Goals" activeTypeId={typeId ?? undefined}>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-3xl font-bold tracking-tight md:text-4xl">Goals</h1>
+    {plan && (
+      <nav aria-label="Goal views" class="flex gap-1 rounded-lg bg-panel p-1 text-sm">
+        <a href={`/goals?week=${monday}`} aria-current={tab === 'week' ? 'page' : undefined}
+          class="rounded-md px-2.5 py-1 text-muted hover:text-ink aria-[current=page]:bg-card aria-[current=page]:text-ink aria-[current=page]:shadow-xs">Week</a>
+        <a href="/goals?tab=all" aria-current={tab === 'all' ? 'page' : undefined}
+          class="rounded-md px-2.5 py-1 text-muted hover:text-ink aria-[current=page]:bg-card aria-[current=page]:text-ink aria-[current=page]:shadow-xs">All goals</a>
+      </nav>
+    )}
+  </div>
+
+  {!plan ? (
+    <p class="mt-4 text-muted">The Goal type is off in this workspace. Turn it on in <a href="/types" class="underline underline-offset-2">Types</a>.</p>
+  ) : tab === 'week' ? (
+    <>
+      <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p class="eyebrow">{when} · Week {plan.number}</p>
+          <p class="mt-1 text-lg font-semibold tracking-tight">{range}</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <a href={`/goals?week=${addDays(monday, -7)}`} class="btn px-2" aria-label="Previous week" title="Previous week ( [ )" data-prev><Icon name="chevron-left" size={16} /></a>
+          {monday !== thisMonday && <a href="/goals" class="btn" title="This week (t)" data-today>This week</a>}
+          <a href={`/goals?week=${addDays(monday, 7)}`} class="btn px-2" aria-label="Next week" title="Next week ( ] )" data-next><Icon name="chevron-right" size={16} /></a>
+        </div>
+      </div>
+
+      {notice && <p role="status" class="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">{notice}</p>}
+
+      <form method="post" action="/api/goals/week" class="mt-4" data-intention>
+        <input type="hidden" name="week" value={monday} />
+        <input type="hidden" name="workspaceId" value={ws} />
+        <input type="hidden" name="back" value={back} />
+        <label for="intention" class="sr-only">What this week is for</label>
+        <input id="intention" name="intention" value={plan.intention} maxlength="300" autocomplete="off"
+          placeholder="What is this week for? One line."
+          class="w-full rounded-xl border border-line bg-card px-4 py-3 text-[17px] font-medium placeholder:font-normal placeholder:text-muted/70 focus:border-ink/30 focus:outline-none"
+          onchange="this.form.requestSubmit()" />
+      </form>
+
+      <dl class="mt-4 grid grid-cols-3 gap-2 text-center" aria-label="This week in numbers">
+        <div class="rounded-xl border border-line bg-card px-3 py-2.5">
+          <dt class="text-xs text-muted">On a goal</dt>
+          <dd class="text-xl font-bold tabular-nums" data-alignment>{pct === null ? '–' : `${pct}%`}</dd>
+          <dd class="text-[11px] text-muted">{plan.alignment.linked} of {plan.alignment.total} planned</dd>
+        </div>
+        <div class="rounded-xl border border-line bg-card px-3 py-2.5">
+          <dt class="text-xs text-muted">Weekly goals</dt>
+          <dd class="text-xl font-bold tabular-nums">{plan.weekly.filter((w) => w.status === 'Achieved').length}/{plan.weekly.length}</dd>
+          <dd class="text-[11px] text-muted">achieved</dd>
+        </div>
+        <div class="rounded-xl border border-line bg-card px-3 py-2.5">
+          <dt class="text-xs text-muted">Meta goals</dt>
+          <dd class="text-xl font-bold tabular-nums">{plan.meta.filter((m) => !m.starving).length}/{plan.meta.length}</dd>
+          <dd class="text-[11px] text-muted">with work this week</dd>
+        </div>
+      </dl>
+
+      <section class="mt-8" aria-labelledby="weekly-h">
+        <h2 id="weekly-h" class="eyebrow mb-3">Weekly goals</h2>
+        {plan.weekly.length > 0 && (
+          <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card" data-weekly-goals>
+            {plan.weekly.map((w) => {
+              const parent = plan.allGoals.find((g) => g.id === w.parent);
+              const tasks = plan.tasksByWeekly[w.id] ?? [];
+              const achieved = w.status === 'Achieved';
+              return (
+                <li class="flex items-center gap-3 px-3.5 py-2.5" data-weekly={w.id} data-done={achieved ? 'true' : 'false'}>
+                  <button type="button" role="checkbox" aria-checked={achieved ? 'true' : 'false'} aria-label={`Achieved: ${w.title}`} data-achieve
+                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink/30 text-primary-ink transition aria-checked:border-primary aria-checked:bg-primary">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="check"><path d="M20 6 9 17l-5-5" /></svg>
+                  </button>
+                  <span class="min-w-0 flex-1">
+                    <a href={`/o/${w.id}`} class="block truncate text-[15px] hover:underline" data-title>{w.title}</a>
+                    {parent && <a href={`/o/${parent.id}`} class="text-xs text-muted hover:text-ink hover:underline">→ {parent.title}</a>}
+                  </span>
+                  {tasks.length > 0 && <span class="shrink-0 text-xs tabular-nums text-muted">{tasks.filter((t) => t.done).length}/{tasks.length} tasks</span>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <form method="post" action="/api/goals" class="mt-2 flex flex-wrap gap-2">
+          <input type="hidden" name="kind" value="weekly" />
+          <input type="hidden" name="week" value={monday} />
+          <input type="hidden" name="workspaceId" value={ws} />
+          <input type="hidden" name="back" value={back} />
+          <input name="title" required autocomplete="off" placeholder="Add a weekly goal…" aria-label="New weekly goal" class="field min-w-0 basis-full sm:basis-auto sm:flex-1" />
+          {metaOptions.length > 0 && (
+            <select name="parent" aria-label="Serves meta goal" class="field min-w-0 flex-1 sm:w-auto sm:max-w-[14rem] sm:flex-none">
+              <option value="">Serves… (optional)</option>
+              {metaOptions.map((g) => <option value={g.id}>{g.title}</option>)}
+            </select>
+          )}
+          <button class="btn-primary" type="submit"><Icon name="plus" size={16} /> <span class="hidden sm:inline">Add</span></button>
+        </form>
+      </section>
+
+      <section class="mt-10" aria-labelledby="meta-h">
+        <div class="mb-3 flex items-baseline justify-between gap-2">
+          <h2 id="meta-h" class="eyebrow">Meta goals this week</h2>
+          <a href="/goals?tab=all" class="text-xs text-muted hover:text-ink">All goals →</a>
+        </div>
+        {plan.meta.length === 0 ? (
+          <p class="rounded-xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">
+            No active meta goals. Add the few things this season is about under <a href="/goals?tab=all" class="underline underline-offset-2">All goals</a>.
+          </p>
+        ) : (
+          <ul class="grid gap-3 sm:grid-cols-2">
+            {plan.meta.map((m) => (
+              <li class:list={['card flex flex-col p-4', m.starving && 'border-dashed']} data-meta={m.goal.id}>
+                <a href={`/o/${m.goal.id}`} class="flex items-center gap-2.5 font-semibold hover:underline">
+                  <TypeTile icon="target" color={goalColor} size="sm" emoji={m.goal.icon} />
+                  <span class="truncate">{m.goal.title}</span>
+                </a>
+                <p class:list={['mt-2 text-sm', m.starving ? 'text-amber-700' : 'text-muted']} data-readout>
+                  {m.starving
+                    ? `Nothing this week · ${m.lastTouched ? `last touched ${fmt(m.lastTouched, { day: 'numeric', month: 'short' })}` : 'never touched'}`
+                    : [m.weekly.length ? `${m.weekly.length} weekly ${m.weekly.length === 1 ? 'goal' : 'goals'}` : null, m.open ? `${m.open} open` : null, m.done ? `${m.done} done` : null].filter(Boolean).join(' · ') || 'Planned, nothing to tick yet'}
+                </p>
+                {(m.open + m.done) > 0 && (
+                  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-panel" aria-hidden="true">
+                    <div class="h-full rounded-full" style={`width:${Math.round((m.done / (m.open + m.done)) * 100)}%;background:${goalColor}`}></div>
+                  </div>
+                )}
+                {m.tasks.length > 0 && (
+                  <ul class="mt-3 space-y-1 text-sm">
+                    {m.tasks.slice(0, 6).map((t) => (
+                      <li class="flex items-center gap-2">
+                        <span class:list={['h-3.5 w-3.5 shrink-0 rounded border', t.done ? 'border-primary bg-primary' : 'border-ink/30']} aria-hidden="true"></span>
+                        <a href={`/o/${t.id}`} class:list={['truncate hover:underline', t.done && 'text-muted line-through']}>{t.title}</a>
+                      </li>
+                    ))}
+                    {m.tasks.length > 6 && <li class="text-xs text-muted">+{m.tasks.length - 6} more</li>}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section class="mt-10" aria-labelledby="review-h">
+        <h2 id="review-h" class="eyebrow mb-3">Review</h2>
+        <p class="rounded-xl border border-line bg-card px-4 py-3 text-[15px] leading-relaxed" data-summary>{plan.summary}</p>
+        {plan.unlinked.length > 0 && (
+          <details class="mt-3 rounded-xl border border-line bg-card">
+            <summary class="cursor-pointer list-none px-4 py-2.5 text-sm text-muted hover:text-ink">
+              {plan.unlinked.length} {plan.unlinked.length === 1 ? 'task' : 'tasks'} this week not on a goal
+            </summary>
+            <ul class="divide-y divide-line border-t border-line text-sm">
+              {plan.unlinked.map((t) => (
+                <li class="px-4 py-2"><a href={`/o/${t.id}`} class:list={['hover:underline', t.done && 'text-muted line-through']}>{t.title}</a></li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {monday <= thisMonday && (
+          <form method="post" action="/api/goals/week" class="mt-3">
+            <input type="hidden" name="week" value={monday} />
+            <input type="hidden" name="workspaceId" value={ws} />
+            <input type="hidden" name="back" value={back} />
+            <input type="hidden" name="reviewed" value={plan.reviewed ? 'false' : 'true'} />
+            <button type="submit" aria-pressed={plan.reviewed ? 'true' : 'false'}
+              class="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-sm text-muted hover:bg-hover hover:text-ink aria-pressed:border-transparent aria-pressed:bg-panel aria-pressed:text-ink">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class:list={[plan.reviewed && 'text-emerald-600']}><path d="M20 6 9 17l-5-5" /></svg>
+              {plan.reviewed ? 'Week reviewed' : 'Mark week reviewed'}
+            </button>
+          </form>
+        )}
+        <p class="mt-6 text-xs text-muted">
+          Link a task to a goal through its Context: open a goal and use its Tasks section, or add the goal under Context on the task.
+        </p>
+      </section>
+    </>
+  ) : (
+    <>
+      {notice && <p role="status" class="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">{notice}</p>}
+      <form method="post" action="/api/goals" class="mt-6 flex flex-wrap gap-2">
+        <input type="hidden" name="kind" value="meta" />
+        <input type="hidden" name="workspaceId" value={ws} />
+        <input type="hidden" name="back" value="/goals?tab=all" />
+        <input name="title" required autocomplete="off" placeholder="New meta goal, e.g. “Run a half marathon”" aria-label="New meta goal" class="field min-w-0 flex-1" />
+        <button class="btn-primary" type="submit"><Icon name="plus" size={16} /> <span class="hidden sm:inline">Add</span></button>
+      </form>
+      {metaAll.length === 0 && <p class="mt-6 text-sm text-muted">No meta goals yet. Keep it to a handful: the things this season is about.</p>}
+      {STATUSES.map((st) => {
+        const list = metaAll.filter((g) => (g.status ?? 'Active') === st);
+        return list.length > 0 && (
+          <section class="mt-8" aria-label={st}>
+            <h2 class="eyebrow mb-3">{st} <span class="ml-1 tabular-nums">{list.length}</span></h2>
+            <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+              {list.map((g) => {
+                const wk = weeklyOf(g.id);
+                const achieved = wk.filter((w) => w.status === 'Achieved').length;
+                return (
+                  <li data-goal={g.id}>
+                    <a href={`/o/${g.id}`} class="flex items-center gap-3 px-4 py-3 hover:bg-hover">
+                      <TypeTile icon="target" color={goalColor} size="sm" emoji={g.icon} />
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-[15px]">{g.title}</span>
+                        <span class="block text-xs text-muted">
+                          {wk.length ? `${achieved} of ${wk.length} weekly goals achieved · last week of ${fmt(wk[0].week!, { day: 'numeric', month: 'short' })}` : 'No weekly goals yet'}
+                        </span>
+                      </span>
+                      {g.target && <span class="shrink-0 rounded-md bg-panel px-1.5 py-0.5 text-xs text-muted">By {fmt(g.target, { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </>
+  )}
+
+  <style is:global>
+    [data-weekly][data-done='true'] [data-title] { text-decoration: line-through; color: var(--muted); }
+    [data-weekly] .check { opacity: 0; }
+    [data-weekly][data-done='true'] .check { opacity: 1; }
+  </style>
+
+  <script>
+    // Tick a weekly goal: status Achieved (or back to Active), in place.
+    document.querySelector('[data-weekly-goals]')?.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-achieve]');
+      const row = btn?.closest<HTMLElement>('[data-weekly]');
+      if (!btn || !row) return;
+      const next = row.dataset.done !== 'true';
+      const set = (v: boolean) => { row.dataset.done = String(v); btn.setAttribute('aria-checked', String(v)); };
+      set(next);
+      const res = await fetch(`/api/objects/${row.dataset.weekly}/prop`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'status', value: next ? 'Achieved' : 'Active' }),
+      }).catch(() => null);
+      if (!res?.ok) set(!next);
+    });
+    // [ and ] change week, t goes to this week. Not while typing.
+    document.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const go = (sel: string) => { const a = document.querySelector<HTMLAnchorElement>(sel); if (a) { e.preventDefault(); location.href = a.href; } };
+      if (e.key === '[') go('[data-prev]');
+      else if (e.key === ']') go('[data-next]');
+      else if (e.key === 't') go('[data-today]');
+    });
+  </script>
+</Base>

@@ -65,4 +65,13 @@ export const DEFAULT_TYPES: {
       { key: 'description', label: 'Description', kind: 'text' },
     ],
   },
+  {
+    id: 'type_goal', name: 'Goal', slug: 'goal', icon: 'target', color: '#d97706', sort: 7,
+    properties: [
+      { key: 'status', label: 'Status', kind: 'select', options: ['Active', 'Paused', 'Achieved', 'Dropped'] },
+      { key: 'week', label: 'Week of', kind: 'date' },
+      { key: 'parent', label: 'Part of', kind: 'relation', target: 'goal' },
+      { key: 'target', label: 'Target date', kind: 'date' },
+    ],
+  },
 ];

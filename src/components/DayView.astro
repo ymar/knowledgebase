@@ -8,7 +8,7 @@ import QuickAdd from './QuickAdd.astro';
 import DateRefs from './DateRefs.astro';
 import MonthCalendar from './MonthCalendar.astro';
 import TaskList from './TaskList.astro';
-import { activityOn, dateReferences, daysWithNotes, findDay, getObject, getTypeById, isTaskType, listTypes, markOpened, scheduledCounts, tasksForDay } from '../lib/db';
+import { getWeekMeta, isGoalType, listGoals, activityOn, dateReferences, daysWithNotes, findDay, getObject, getTypeById, isTaskType, listTypes, markOpened, scheduledCounts, tasksForDay } from '../lib/db';
 import { editorProps } from '../lib/editor-props';
 import { addDays, dayLabel } from '../lib/format';
 
@@ -50,6 +50,10 @@ const propLabel = (typeId: string, key: string) =>
 // Tasks have their own list; Date references shows everything else scheduled on the day.
 const dateRefItems = refsOnDay.filter((r) => !isTaskType(r.type_id)).map((r) => ({ ...r, label: propLabel(r.type_id, r.day_key) }));
 const taskTypeId = allTypes.find((t) => isTaskType(t.id) && t.enabled)?.id ?? null;
+// The week's focus line and weekly goals, when this workspace uses goals.
+const weekFocus = allTypes.some((t) => isGoalType(t.id) && t.enabled)
+  ? await Promise.all([getWeekMeta(ws, monday), listGoals(ws)]).then(([m, g]) => ({ intention: m.intention, weekly: g.filter((x) => x.week === monday && x.status !== 'Dropped') }))
+  : null;
 // No day object yet: show the Day template. The object is created on first save.
 const reviewed = !!(day?.properties as Record<string, unknown> | undefined)?.reviewed_at;
 const initial = day ? day.content : ((await getTypeById('type_day'))?.template ?? []);
@@ -103,6 +107,19 @@ const fmt = (iso: string, opt: Intl.DateTimeFormatOptions) =>
     </a>
   ))}
 </nav>
+
+{weekFocus && (weekFocus.intention || weekFocus.weekly.length > 0) && (
+  <a href={`/goals?week=${monday}`} data-week-focus
+    class="mt-5 flex items-center gap-3 rounded-xl border border-line bg-card px-4 py-2.5 text-sm transition-colors hover:bg-hover">
+    <Icon name="target" size={16} class="shrink-0 text-muted" />
+    <span class="min-w-0 flex-1 truncate">
+      <span class="text-muted">This week:</span> {weekFocus.intention || 'no focus line yet'}
+    </span>
+    {weekFocus.weekly.length > 0 && (
+      <span class="shrink-0 text-xs tabular-nums text-muted">{weekFocus.weekly.filter((w) => w.status === 'Achieved').length}/{weekFocus.weekly.length} weekly goals</span>
+    )}
+  </a>
+)}
 
 <TaskList planned={tasks.planned} due={tasks.due} completed={tasks.completed} today={today}
   moveOpen={date === today ? { ws, back: '/' } : undefined} />

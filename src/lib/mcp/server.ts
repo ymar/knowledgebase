@@ -9,7 +9,7 @@ import {
   allTasks, completeTask, createObject, findDay, getBacklinks, getObject, getOrCreateDay, getSummaries,
   getTypeById, isTaskType, listObjectsByType, listTypes, listWorkspaces, pickedTags, saveContent,
   saveProperties, searchFullText, renameObject, taskTypeIdFor, tasksForDay, dateReferences,
-  createType, freeSlug, updateType, setTaskStatus, setAliases, splitAliases, setObjectMeta, calendarEntries, daysWithNotes, reviewedDays,
+  createType, freeSlug, updateType, setTaskStatus, setAliases, splitAliases, setObjectMeta, goalTypeFor, setWeekIntention, listGoals, calendarEntries, daysWithNotes, reviewedDays,
 } from '../db';
 import { parseTypeForm, slugify, KINDS } from '../type-form';
 import { TYPE_COLORS, TYPE_ICONS } from '../icons';
@@ -20,6 +20,7 @@ import { toMarkdown } from '../markdown';
 import { markdownToBlocks } from '../from-markdown';
 import { cleanEmoji } from '../media';
 import { saveWeblink } from '../weblink-save';
+import { buildWeek, mondayOf } from '../goal-week';
 import { displayValue } from '../property-display';
 import { parsePropertyForm } from '../properties';
 import { parseTaskTitle } from '../task-logic';
@@ -214,6 +215,72 @@ export function buildMcpServer(opts: { origin: string; timeZone: string }): McpS
       await saveContent(id, [...(o.content as Block[]), ...(await markdownToBlocks(markdown, ws.id))]);
     }
     return text(`Created ${t.name} "${title}" (id ${id}). ${origin}/o/${id}`);
+  }));
+
+  server.registerTool('get_week', {
+    title: 'Weekly goals',
+    description: "A week's goal overview (default this week): its focus line, weekly goals (achieved or not, and which meta goal each serves), each active meta goal's tasks this week, goals with nothing this week, how much of the planned work serves a goal, and a short review.",
+    inputSchema: z.object({ week: z.string().optional().describe('Any date in the week, YYYY-MM-DD; default today'), workspace: wsArg }),
+    annotations: { readOnlyHint: true },
+  }, safe(async ({ week, workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    if (!(await goalTypeFor(ws.id))) throw new Error(`The Goal type is off in ${ws.name}.`);
+    const p = await buildWeek(ws.id, mondayOf(week && isIsoDay(week) ? week : today()));
+    const out = [`# Week ${p.number}: ${dayLabel(p.monday)} to ${dayLabel(p.sunday)} (${ws.name})`, '', `Focus: ${p.intention || '(none)'}`];
+    out.push(`On a goal: ${p.alignment.linked} of ${p.alignment.total} planned tasks${p.reviewed ? ' · reviewed' : ''}`);
+    out.push('', '## Weekly goals', ...(p.weekly.length ? p.weekly.map((w) => {
+      const parent = p.allGoals.find((g) => g.id === w.parent);
+      return `- [${w.status === 'Achieved' ? 'x' : ' '}] ${w.title}${parent ? ` → ${parent.title}` : ''} (id ${w.id})`;
+    }) : ['(none)']));
+    out.push('', '## Meta goals');
+    for (const m of p.meta) {
+      out.push(`- ${m.goal.title} (id ${m.goal.id}): ${m.starving ? `nothing this week${m.lastTouched ? `, last touched ${m.lastTouched}` : ''}` : `${m.open} open, ${m.done} done`}`);
+      for (const t of m.tasks) out.push(`  - [${t.done ? 'x' : ' '}] ${t.title} (id ${t.id})`);
+    }
+    if (!p.meta.length) out.push('(none)');
+    out.push('', '## Review', p.summary);
+    return text(out.join('\n'));
+  }));
+
+  server.registerTool('set_week_intention', {
+    title: 'Set the week focus',
+    description: "Sets a week's one-line focus (what the week is for). Empty clears it.",
+    inputSchema: z.object({ intention: z.string(), week: z.string().optional().describe('Any date in the week; default today'), workspace: wsArg }),
+  }, safe(async ({ intention, week, workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const monday = mondayOf(week && isIsoDay(week) ? week : today());
+    await setWeekIntention(ws.id, monday, intention);
+    return text(`Week of ${dayLabel(monday)}: ${intention.trim() || '(focus cleared)'}. ${origin}/goals?week=${monday}`);
+  }));
+
+  server.registerTool('add_goal', {
+    title: 'Add a goal',
+    description: 'Adds a meta goal (long-running) or, with weekly: true, a weekly goal for a week, optionally part of a meta goal (by exact title or id). Link tasks to a goal with create_task context or update_object Context.',
+    inputSchema: z.object({
+      title: z.string().min(1),
+      weekly: z.boolean().optional(),
+      part_of: z.string().optional().describe('Meta goal title or id (weekly goals)'),
+      week: z.string().optional().describe('Any date in the week (weekly goals); default this week'),
+      target_date: z.string().optional().describe('YYYY-MM-DD'),
+      workspace: wsArg,
+    }),
+  }, safe(async ({ title, weekly, part_of, week, target_date, workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const typeId = await goalTypeFor(ws.id);
+    if (!typeId) throw new Error(`The Goal type is off in ${ws.name}.`);
+    const t = (await getTypeById(typeId))!;
+    const props: Record<string, unknown> = { status: 'Active' };
+    if (weekly) props.week = mondayOf(week && isIsoDay(week) ? week : today());
+    if (part_of) {
+      const metas = (await listGoals(ws.id)).filter((g) => !g.week);
+      const parent = metas.find((g) => g.id === part_of) ?? metas.find((g) => g.title.toLowerCase() === part_of.toLowerCase());
+      if (!parent) throw new Error(`No meta goal "${part_of}" in ${ws.name}.`);
+      props.parent = parent.id;
+    }
+    if (target_date && isIsoDay(target_date)) props.target = target_date;
+    const id = await createObject({ workspaceId: ws.id, typeId, title, properties: props as Record<string, string> });
+    if (props.parent) await saveProperties(id, t.properties, props as Record<string, string>);
+    return text(`Added ${weekly ? 'weekly' : 'meta'} goal "${title}" (id ${id}). ${origin}/o/${id}`);
   }));
 
   server.registerTool('save_weblink', {

@@ -20,6 +20,7 @@ export * from './links';
 export * from './days';
 export * from './calendar';
 export * from './weblinks';
+export * from './goals';
 export * from './search';
 export * from './query';
 export * from './tags';

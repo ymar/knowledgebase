@@ -24,6 +24,9 @@ export async function createWorkspace(id: string, name: string, color: string): 
   const typeRows = await Promise.all(
     DEFAULT_TYPES.map(async (t) => ({ ...t, slug: await freeSlug(`${t.slug}-${suffix}`) })),
   );
+  // Relations between starters (a Goal's "Part of") point at this workspace's own copies.
+  const slugMap = new Map(DEFAULT_TYPES.map((t, i) => [t.slug, typeRows[i].slug]));
+  for (const t of typeRows) t.properties = t.properties.map((p) => (p.target && slugMap.has(p.target) ? { ...p, target: slugMap.get(p.target) } : p));
   await d.batch([
     d
       .prepare(

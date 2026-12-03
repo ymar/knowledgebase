@@ -118,7 +118,7 @@ Do not copy Capacities assets, icons, logo or wording.
   the same element (w-auto, px-2, py-1.5) override them.
 - MCP server at `/mcp` (`src/lib/mcp/server.ts`, MCP SDK v2 `createMcpHandler`, stateless). Tools: list_workspaces,
   list_types, search, get_object, list_objects, get_daily_note, append_to_daily_note, create_object, update_object,
-  create_type, add_properties, list_tasks, create_task, set_task_status, complete_task, get_calendar, save_weblink. No deletes. Markdown in, via `src/lib/from-markdown.ts` ([[Title]] links).
+  create_type, add_properties, list_tasks, create_task, set_task_status, complete_task, get_calendar, save_weblink, get_week, set_week_intention, add_goal. No deletes. Markdown in, via `src/lib/from-markdown.ts` ([[Title]] links).
   Auth: Cloudflare Access with Managed OAuth; vars ACCESS_TEAM_DOMAIN, ACCESS_AUD, TIMEZONE in wrangler.jsonc.
 - Aliases (migration 0014): `objects.aliases`, one per line (`splitAliases`), edited under the title as a comma list
   (`set-aliases`; deduped, never the title). FTS columns are title, aliases, text_content (snippet column 2, bm25
@@ -172,6 +172,17 @@ Do not copy Capacities assets, icons, logo or wording.
   on today), MCP `save_weblink`. Object page: link card with Open and "Refresh preview" (keeps a title you typed).
   Typing "/" inside an @ query opens the slash menu, so paste URLs after @. Tests use `/dev-fixtures/article` (404 in
   production). Without the migration the feature hides itself.
+- Weekly and meta goals (migration 0017 adds the starter type Goal per workspace: Status, Week of, Part of (relation
+  to Goal), Target date; inspired by sdras/badumching). A goal without Week of is a meta goal; with Week of (that
+  week's Monday) it's a weekly goal, usually Part of a meta goal. Tasks serve goals through their Context (directly,
+  or via a weekly goal, which counts for its meta goal). `/goals` (sidebar under Calendar; Goal leaves the type list
+  like Task): Week tab (`?week=`, keys [ ] t) with the week's focus line, numbers (share of planned tasks on a goal,
+  weekly goals achieved, meta goals with work), weekly goals (tick = Status Achieved via `/api/objects/:id/prop`),
+  meta goal cards (open/done, or "Nothing this week · last touched"), a review summary and "Mark week reviewed";
+  All goals tab (`?tab=all`) by status. Logic in `src/lib/goal-week.ts` (`buildWeek`, ISO `weekNumber`), SQL in
+  `src/lib/db/goals.ts`. The focus line and review mark live on the Monday's daily note (`week_intention`,
+  `week_reviewed_at`). Daily notes show the week's focus. Counts only: KB has no time estimates.
+  New workspaces remap starter relation targets to their own slugs (`createWorkspace`).
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.
 
 ## Tests
@@ -319,6 +330,7 @@ Ranked by value for daily use. SCHEMA items need the SQL approved first.
 ### Round 3 (after the gap list)
 
 - [x] **Weblinks**: paste a URL, get an object with title, site, description and preview image.
+- [x] **Weekly and meta goals** (inspired by badumching): weekly goals that serve longer goals, with a week review.
 - [ ] **Files as objects**: PDFs and images as their own type, with properties, tags and backlinks.
 - [ ] **Editable block references** (edit in place, not only in the source).
 
