@@ -28,6 +28,7 @@ const total = groups.reduce((n, g) => n + g.items.length, 0);
           {s.type_id === 'type_day' ? dayLabel(s.title) : s.title || 'Untitled'}
           <span class="text-xs font-normal tabular-nums text-muted">{items.length}</span>
         </a>
+        <button type="button" data-all-to-tasks data-object={s.id} class="ml-3 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">Turn all into tasks</button>
         <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
           {items.map((it) => (
             <li class="flex items-center gap-3 px-3.5 py-2.5" data-check-item={it.blockId} data-object={s.id} data-done="false">
@@ -36,6 +37,7 @@ const total = groups.reduce((n, g) => n + g.items.length, 0);
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="check opacity-0"><path d="M20 6 9 17l-5-5" /></svg>
               </button>
               <span class="min-w-0 flex-1 text-[15px]" data-text>{it.text}</span>
+              <button type="button" data-to-task class="rounded-md px-2 py-0.5 text-xs text-muted hover:bg-hover hover:text-ink" aria-label={`Turn into a task: ${it.text}`}>→ Task</button>
             </li>
           ))}
         </ul>
@@ -51,6 +53,21 @@ const total = groups.reduce((n, g) => n + g.items.length, 0);
 
 <script>
   document.querySelector('[data-checklists]')?.addEventListener('click', async (e) => {
+    const target = e.target as HTMLElement;
+    const toTasks = target.closest<HTMLElement>('[data-to-task], [data-all-to-tasks]');
+    if (toTasks) {
+      const row = toTasks.closest<HTMLElement>('[data-check-item]');
+      const object = row?.dataset.object ?? toTasks.dataset.object;
+      const res = await fetch(`/api/objects/${object}/checklist-tasks`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(row ? { blockIds: [row.dataset.checkItem] } : {}),
+      }).catch(() => null);
+      if (res?.ok) {
+        const { created } = (await res.json()) as { created: number };
+        location.href = `/tasks?tab=checklists&notice=${encodeURIComponent(`Made ${created} task${created === 1 ? '' : 's'}. The note now links to ${created === 1 ? 'it' : 'them'}.`)}`;
+      }
+      return;
+    }
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-check]');
     const row = btn?.closest<HTMLElement>('[data-check-item]');
     if (!btn || !row) return;

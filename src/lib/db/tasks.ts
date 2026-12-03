@@ -307,3 +307,37 @@ export async function tasksForObjectBetween(ws: string, objectId: string, from: 
     .all<DatedTask>();
   return results;
 }
+
+export interface EverywhereTask {
+  id: string;
+  title: string;
+  workspace_id: string;
+  ws_name: string;
+  ws_color: string;
+  date: string | null;
+  deadline: string | null;
+  priority: string | null;
+  time: string | null;
+}
+
+/**
+ * Open tasks that are due or planned today or earlier, in every workspace (the one place that deliberately ignores
+ * the current workspace; read-only, for the "All workspaces" tab). Opening one switches to its workspace.
+ */
+export async function dueEverywhere(today: string, limit = 300): Promise<EverywhereTask[]> {
+  const { results } = await db()
+    .prepare(
+      `SELECT o.id, o.title, o.workspace_id, w.name AS ws_name, w.color AS ws_color,
+              json_extract(o.properties, '$.date') AS date, json_extract(o.properties, '$.deadline') AS deadline,
+              json_extract(o.properties, '$.priority') AS priority, json_extract(o.properties, '$.time') AS time
+       FROM objects o JOIN workspaces w ON w.id = o.workspace_id JOIN types t ON t.id = o.type_id
+       WHERE o.deleted_at IS NULL AND ${TASK_TYPE_SQL}
+         AND COALESCE(json_extract(o.properties, '$.done'), 0) = 0
+         AND (json_extract(o.properties, '$.date') <= ?1 OR json_extract(o.properties, '$.deadline') <= ?1)
+       ORDER BY w.sort_order, COALESCE(json_extract(o.properties, '$.date'), json_extract(o.properties, '$.deadline')), o.created_at
+       LIMIT ?2`,
+    )
+    .bind(today, limit)
+    .all<EverywhereTask>();
+  return results;
+}

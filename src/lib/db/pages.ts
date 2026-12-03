@@ -2,6 +2,7 @@ import type { ObjectSummary } from '../schema';
 import { db, nowIso } from './index';
 import { createObject, getObject, setObjectMeta } from './objects';
 import { saveContent } from './links';
+import { BOARD_COLUMNS, setTaskStatus } from './tasks';
 import type { Block } from '../doc';
 
 /** Page types are the starter 'type_page' and its per-workspace copies 'type_page__<ws>'. */
@@ -197,7 +198,7 @@ export async function pagePosts(ws: string, pageId: string): Promise<PagePost[]>
 }
 
 /** A Board page's own columns (hidden `_columns`), or null when it still uses the Task statuses. */
-export const DEFAULT_COLUMNS = ['To do', 'In progress', 'Done'];
+export const DEFAULT_COLUMNS = ['Not started', 'In progress', 'Done'];
 export const MAX_COLUMNS = 12;
 export function boardColumns(properties: Record<string, unknown>): string[] | null {
   const v = properties._columns;
@@ -229,7 +230,10 @@ export type ColumnOp =
   | { op: 'move'; id: string; column: string };
 
 /** Edits a Board page's columns. Returns the columns now, or an error message. */
-export async function editBoardColumns(pageId: string, input: ColumnOp): Promise<{ columns: string[] | null } | { error: string }> {
+/** The Task status a column name stands for ("in progress" -> "In progress"), or null for a label of your own. */
+export const statusForColumn = (name: string): string | null => BOARD_COLUMNS.find((c) => c.toLowerCase() === name.toLowerCase()) ?? null;
+
+export async function editBoardColumns(pageId: string, input: ColumnOp, today: string): Promise<{ columns: string[] | null; done?: boolean } | { error: string }> {
   const page = await getObject(pageId);
   if (!page || !isPageType(page.type_id) || layoutOf(page.properties.layout) !== 'Board') return { error: 'Not a board page' };
   const d = db();
@@ -276,6 +280,9 @@ export async function editBoardColumns(pageId: string, input: ColumnOp): Promise
       const task = await getObject(input.id);
       if (!task || task.workspace_id !== page.workspace_id || !isTaskTypeId(task.type_id)) return { error: 'Not a task.' };
       await taskStmt('id = ?', input.column, task.id).run();
+      // A column named like a Task status is that status: the board and the Tasks page stay one state. Done ticks.
+      const status = statusForColumn(input.column);
+      if (status) return { columns: current, done: (await setTaskStatus(task.id, status, today)).done };
       return { columns: current };
     }
   }

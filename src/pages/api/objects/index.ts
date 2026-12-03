@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { boardColumns, isPageType, layoutOf, isWeblinkType, getObject, createObject, findByTitle, findDay, getSummaries, getTypeById, isTaskType, saveProperties, typeBelongsTo } from '../../../lib/db';
+import { boardColumns, statusForColumn, isPageType, layoutOf, isWeblinkType, getObject, createObject, findByTitle, findDay, getSummaries, getTypeById, isTaskType, saveProperties, typeBelongsTo } from '../../../lib/db';
 import { parseTaskTitle } from '../../../lib/task-logic';
 import type { PropertyValue } from '../../../lib/schema';
 import { isIsoDay, requestTimeZone, todayIn } from '../../../lib/format';
@@ -75,7 +75,13 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   const ctxId = String(input.context ?? '');
   if (colName && ctxId && isTaskType(type.id)) {
     const bp = await getObject(ctxId);
-    if (bp && bp.workspace_id === ws && isPageType(bp.type_id) && boardColumns(bp.properties)?.includes(colName)) properties._cols = { [ctxId]: colName } as never;
+    if (bp && bp.workspace_id === ws && isPageType(bp.type_id) && boardColumns(bp.properties)?.includes(colName)) {
+      properties._cols = { [ctxId]: colName } as never;
+      // A column named like a status sets it (Done = already done).
+      const st = statusForColumn(colName);
+      if (st === 'Done') properties.done = true;
+      else if (st && type.properties.some((p) => p.key === 'status')) properties.status = st;
+    }
   }
   const pageId = String(input.page ?? '');
   if (pageId && type.id.startsWith('type_post')) {

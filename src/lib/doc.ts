@@ -235,3 +235,23 @@ export function setChecklistItem(blocks: Block[], blockId: string, checked: bool
   const out = map(blocks);
   return found ? out : null;
 }
+
+/**
+ * Replaces checklist items (by block id) with a paragraph that mentions the task made from them. The block keeps its id
+ * and its children. Returns the new document, or null if none of the blocks is there.
+ */
+export function checklistItemsToMentions(blocks: Block[], made: Record<string, MentionProps>): Block[] | null {
+  let any = false;
+  const map = (list: Block[]): Block[] =>
+    list.map((b) => {
+      const kids = b.children ? { children: map(b.children) } : {};
+      const m = b.id ? made[b.id] : undefined;
+      if (m && b.type === 'checkListItem') {
+        any = true;
+        return { ...b, ...kids, type: 'paragraph', props: {}, content: [{ type: MENTION, props: { ...m } }] };
+      }
+      return { ...b, ...kids };
+    });
+  const out = map(blocks);
+  return any ? out : null;
+}

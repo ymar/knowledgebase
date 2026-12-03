@@ -273,12 +273,20 @@ Do not copy Capacities assets, icons, logo or wording.
     posts to `/api/objects/:id/prop`); Folder = `FolderContents.astro`. `PageTools.astro` switches layout (`set-layout`),
     moves into a folder (`set-folder`) and deletes a folder (`delete-folder`).
   - Board columns (no schema): a Board page starts on the Task statuses with a "Use my own columns" switch. Own columns are
-    a hidden `_columns` array on the page (default To do, In progress, Done; up to 12, unique ignoring case, at least
+    a hidden `_columns` array on the page (default Not started, In progress, Done; up to 12, unique ignoring case, at least
     one); a task's column on that page is `_cols.<page id>` on the task (none or an unknown name = the first column, so
     one task can sit in different columns on different boards). `editBoardColumns` (db/pages.ts) does use, reset, add,
     rename (rewrites the tasks' markers), delete (clears them) and move, behind `POST /api/pages/:id/columns` (JSON `op`).
     `PageBoard.astro` renders it: drag or per-card select, "+ Add" per column (`POST /api/objects` with `context` +
-    `pageCol`). Moving a card does not tick it.
+    `pageCol`). A column named like a Task status (`statusForColumn`) IS that status: moving a card sets Status (Done ticks,
+    a repeating task moves on), creating one in it sets Status, and a card is placed by its live status/done, so the board
+    and /tasks never disagree. A column of your own is a label: the `_cols` marker decides. Done tasks always sit in Done.
+- One place for tasks (no schema): `/tasks` is the home, pages are lenses. Tasks › Checklists turns open checklist items
+  into Tasks (`checklistToTasks`, `POST /api/objects/:id/checklist-tasks {blockIds?}`; one item or all of a note; the note
+  as Context, or the day as Date on a daily note; title syntax works; the item becomes a link to the task in the note).
+  Tasks › All workspaces (`dueEverywhere`, read-only): open tasks planned or due today or earlier in every workspace,
+  the one query that ignores the current workspace on purpose; opening one switches workspace. Weekly triage: Friday to
+  Sunday (or `?triage=1`) /tasks shows a line with the Inbox and Pushed counts when either has something.
 - Custom domain: `kb.ymar.nl` is attached to the Worker and protected by Access (Managed OAuth). Add a hostname to
   the Worker only after it is in the same Access application; otherwise it serves the app unprotected.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.

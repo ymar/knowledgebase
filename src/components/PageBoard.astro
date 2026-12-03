@@ -4,7 +4,7 @@
  * select. A page that has not chosen its own columns keeps the Task statuses and shows a switch.
  * Tasks sit in a column through a hidden `_cols` entry; a task without one is in the first column.
  */
-import { DEFAULT_COLUMNS, type TaskRow } from '../lib/db';
+import { DEFAULT_COLUMNS, statusForColumn, type TaskRow } from '../lib/db';
 
 interface Props {
   pageId: string;
@@ -18,7 +18,18 @@ interface Props {
 const { pageId, ws, taskTypeId, columns, tasks, placement, today } = Astro.props;
 const short = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 const PRIO: Record<string, string> = { High: '!!!', Medium: '!!', Low: '!' };
-const colOf = (t: TaskRow) => (columns && placement[t.id] && columns.includes(placement[t.id]) ? placement[t.id] : columns?.[0] ?? '');
+// Columns named like a Task status follow the task's real status (so the board and /tasks agree); done tasks sit in Done.
+// A column of your own is a label: the marker on the task decides.
+const named = (n: string) => columns?.find((c) => c.toLowerCase() === n.toLowerCase());
+const colOf = (t: TaskRow) => {
+  if (!columns) return '';
+  if (t.done) { const d = named('Done'); if (d) return d; }
+  const mark = placement[t.id];
+  if (mark && columns.includes(mark) && !statusForColumn(mark)) return mark;
+  const byStatus = t.status ? named(t.status) : undefined;
+  if (byStatus) return byStatus;
+  return mark && columns.includes(mark) ? mark : columns[0];
+};
 ---
 <div data-page-board data-page={pageId} class="mt-6">
   {!columns ? (
@@ -126,7 +137,9 @@ const colOf = (t: TaskRow) => (columns && placement[t.id] && columns.includes(pl
       to.insertBefore(card as unknown as Node, to.firstChild);
       (card.querySelector('[data-move]') as unknown as { value: string }).value = column;
       recount();
-      if (!(await call({ op: 'move', id: card.dataset.card, column }))) {
+      if (await call({ op: 'move', id: card.dataset.card, column })) {
+        if (column.toLowerCase() === 'done') location.reload(); // ticks the task (a repeating one moves on instead)
+      } else {
         const back = [...root.querySelectorAll<HTMLElement>('[data-column]')].find((c) => c.dataset.column === from.dataset.column)!.querySelector('[data-cards]')!;
         back.insertBefore(card as unknown as Node, back.firstChild);
         recount();

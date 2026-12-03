@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { editBoardColumns, type ColumnOp } from '../../../../lib/db';
 import { json } from '../../../../lib/http';
+import { requestTimeZone, todayIn } from '../../../../lib/format';
 
 /**
  * A Board page's own columns, as JSON: `{ op: 'use' | 'reset' }` (own columns / back to the task statuses),
@@ -17,6 +18,6 @@ export const POST: APIRoute = async ({ params, request }) => {
   else if (op === 'delete') input = { op, name: s('name') };
   else if (op === 'move') input = { op, id: s('id'), column: s('column') };
   if (!input) return json({ error: 'Bad request' }, 400);
-  const r = await editBoardColumns(params.id!, input);
+  const r = await editBoardColumns(params.id!, input, todayIn(requestTimeZone(request)));
   return 'error' in r ? json(r, 400) : json(r);
 };

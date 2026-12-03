@@ -4,7 +4,7 @@ import TaskList from '../components/TaskList.astro';
 import TaskBoard from '../components/TaskBoard.astro';
 import DatePicker from '../components/DatePicker.astro';
 import Icon from '../components/Icon.astro';
-import { getObject, timelineTasks, weekPlan, staleTasks, getWorkspaceSettings, allTags, allTasks, getTypeById, listCollections, listViews, taskBoard, taskTypeIdFor } from '../lib/db';
+import { getObject, timelineTasks, weekPlan, staleTasks, getWorkspaceSettings, allTags, allTasks, dueEverywhere, getTypeById, listCollections, listViews, taskBoard, taskTypeIdFor } from '../lib/db';
 import BulkBar from '../components/BulkBar.astro';
 import ChecklistList from '../components/ChecklistList.astro';
 import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
@@ -22,7 +22,7 @@ const stale = typeId ? await staleTasks(ws.id, today) : [];
 // Week planner (?week=any date in it).
 const weekParam = Astro.url.searchParams.get('week') ?? '';
 const planMonday = mondayOf(isIsoDay(weekParam) ? weekParam : today);
-const TABS = [['today', 'Today'], ['week', 'Week'], ['timeline', 'Timeline'], ['inbox', 'Inbox'], ['scheduled', 'Scheduled'], ['open', 'Open'], ['board', 'Board'], ['stale', 'Pushed'], ['checklists', 'Checklists'], ['completed', 'Completed']] as const;
+const TABS = [['today', 'Today'], ['everywhere', 'All workspaces'], ['week', 'Week'], ['timeline', 'Timeline'], ['inbox', 'Inbox'], ['scheduled', 'Scheduled'], ['open', 'Open'], ['board', 'Board'], ['stale', 'Pushed'], ['checklists', 'Checklists'], ['completed', 'Completed']] as const;
 type Tab = (typeof TABS)[number][0];
 const tabParam = Astro.url.searchParams.get('tab');
 const tab: Tab = (TABS.find(([k]) => k === tabParam)?.[0] ?? 'today') as Tab;
@@ -37,11 +37,16 @@ const tlTasks = typeId && tab === 'timeline' ? await timelineTasks(ws.id, { ctx:
 const [t, board, taskType, views] = typeId
   ? await Promise.all([allTasks(ws.id, today), tab === 'board' ? taskBoard(ws.id) : null, getTypeById(typeId), listViews(typeId)])
   : [null, null, null, []];
+const everywhere = typeId && tab === 'everywhere' ? await dueEverywhere(today) : [];
+const everywhereGroups = [...new Set(everywhere.map((x) => x.workspace_id))].map((id) => ({ id, rows: everywhere.filter((x) => x.workspace_id === id) }));
+// Weekly triage nudge: Friday to Sunday (or ?triage=1), when the Inbox or the Pushed list has something in it.
+const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+const triageDue = !!t && (t.inbox.length > 0 || stale.length > 0) && ([5, 6, 0].includes(weekday) || Astro.url.searchParams.get('triage') === '1');
 const [bulkTags, bulkCollections] = typeId ? await Promise.all([allTags(ws.id), listCollections(typeId)]) : [[], []];
 const notice = Astro.url.searchParams.get('notice');
 const counts: Record<Tab, number | null> = t
-  ? { today: t.today.filter((x) => !x.done).length, inbox: t.inbox.length, scheduled: t.scheduled.length, open: t.open.length, board: null, week: null, timeline: null, stale: stale.length || null, checklists: null, completed: null }
-  : { today: null, inbox: null, scheduled: null, open: null, board: null, week: null, timeline: null, stale: null, checklists: null, completed: null };
+  ? { today: t.today.filter((x) => !x.done).length, everywhere: null, inbox: t.inbox.length, scheduled: t.scheduled.length, open: t.open.length, board: null, week: null, timeline: null, stale: stale.length || null, checklists: null, completed: null }
+  : { today: null, everywhere: null, inbox: null, scheduled: null, open: null, board: null, week: null, timeline: null, stale: null, checklists: null, completed: null };
 
 // Scheduled: one group per day (the planned date, else the deadline), overdue days first.
 const dayOf = (x: { date: string | null; deadline: string | null }) => x.date ?? x.deadline ?? '';
@@ -52,6 +57,7 @@ const label = (iso: string) =>
 const scheduledGroups = [...byDay].map(([day, items]) => ({ key: `day-${day}`, label: label(day), items }));
 const empty: Record<Tab, string> = {
   today: 'Nothing for today. Enjoy it, or pull something from the Inbox.',
+  everywhere: '',
   inbox: 'Inbox zero. New tasks without a date or status land here.',
   scheduled: 'Nothing scheduled for later.',
   open: 'No open tasks.',
@@ -94,8 +100,38 @@ const empty: Record<Tab, string> = {
       </nav>
       <BulkBar defs={taskType!.properties} tags={bulkTags.map((x) => x.title)} collections={bulkCollections.map((c) => c.name)} back={`/tasks?tab=${tab}`} />
       </div>
+      {triageDue && tab !== 'inbox' && tab !== 'stale' && (
+        <p data-triage class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-card px-3 py-2 text-sm">
+          <span class="font-medium">Weekly triage</span>
+          <span class="text-muted">{t!.inbox.length} in the Inbox, {stale.length} you keep pushing. Give each a day, park it or drop it.</span>
+          <a href="/tasks?tab=inbox" class="underline underline-offset-2">Inbox</a>
+          <a href="/tasks?tab=stale" class="underline underline-offset-2">Pushed</a>
+        </p>
+      )}
       {notice && <p role="status" class="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">{notice}</p>}
 
+      {tab === 'everywhere' && (
+        everywhereGroups.length === 0 ? (
+          <p class="mt-6 text-sm text-muted">Nothing due today or earlier in any workspace.</p>
+        ) : (
+          <div class="mt-6 space-y-5" data-everywhere>
+            <p class="text-sm text-muted">Due or planned today or earlier, in every workspace. Opening one takes you to its workspace.</p>
+            {everywhereGroups.map((g) => (
+              <section aria-label={g.rows[0].ws_name}>
+                <h2 class="mb-1.5 flex items-center gap-2 text-sm font-medium"><span class="h-2.5 w-2.5 rounded-full" style={`background:${g.rows[0].ws_color}`}></span>{g.rows[0].ws_name} <span class="text-xs font-normal tabular-nums text-muted">{g.rows.length}</span></h2>
+                <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+                  {g.rows.map((x) => (
+                    <li><a href={`/o/${x.id}`} class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-hover">
+                      <span class="min-w-0 flex-1 truncate text-[15px]">{x.title || 'Untitled'}</span>
+                      {(x.date ?? x.deadline) && <span class:list={['text-xs tabular-nums', (x.date ?? x.deadline)! < today ? 'text-red-600' : 'text-muted']}>{label((x.date ?? x.deadline)!)}</span>}
+                    </a></li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )
+      )}
       {tab === 'board' && board && <TaskBoard columns={board} today={today} />}
       {tab === 'timeline' && (
         <Timeline tasks={tlTasks} from={tlFrom} today={today} ws={ws.id} typeId={typeId!}
