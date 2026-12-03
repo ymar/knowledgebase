@@ -64,8 +64,10 @@ export interface WorkspaceSettings {
   day_hours: number;
   /** A key of ACCENTS. */
   accent: string;
+  /** Posts a week to aim for, per social platform. */
+  social_targets: Record<string, number>;
 }
-const DEFAULT_SETTINGS: WorkspaceSettings = { day_hours: 8, accent: 'ink' };
+const DEFAULT_SETTINGS: WorkspaceSettings = { day_hours: 8, accent: 'ink', social_targets: {} };
 
 /** A workspace's settings (migration 0018). Before that migration runs, the defaults. */
 export async function getWorkspaceSettings(ws: string): Promise<WorkspaceSettings> {
@@ -76,6 +78,7 @@ export async function getWorkspaceSettings(ws: string): Promise<WorkspaceSetting
     return {
       day_hours: Number.isFinite(hours) && hours > 0 && hours <= 24 ? hours : DEFAULT_SETTINGS.day_hours,
       accent: typeof s.accent === 'string' && ACCENTS[s.accent] ? s.accent : DEFAULT_SETTINGS.accent,
+      social_targets: Object.fromEntries(Object.entries(s.social_targets ?? {}).filter(([, n]) => Number.isInteger(n) && n > 0 && n <= 50)),
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -95,6 +98,19 @@ export async function setAccent(ws: string, accent: string): Promise<void> {
   if (!ACCENTS[accent]) return;
   try {
     await db().prepare("UPDATE workspaces SET settings = json_set(settings, '$.accent', ?) WHERE id = ?").bind(accent, ws).run();
+  } catch {
+    /* before migration 0018 */
+  }
+}
+
+/** Sets a platform's weekly post target (0 clears it). */
+export async function setSocialTarget(ws: string, platform: string, n: number): Promise<void> {
+  const current = (await getWorkspaceSettings(ws)).social_targets;
+  const next = { ...current };
+  if (Number.isInteger(n) && n > 0 && n <= 50) next[platform] = n;
+  else delete next[platform];
+  try {
+    await db().prepare("UPDATE workspaces SET settings = json_set(settings, '$.social_targets', json(?)) WHERE id = ?").bind(JSON.stringify(next), ws).run();
   } catch {
     /* before migration 0018 */
   }

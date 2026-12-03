@@ -171,7 +171,11 @@ const PRIO: Record<string, string> = { High: '!!!', Medium: '!!', Low: '!' };
       if (!res?.ok) {
         from.appendChild(card as unknown as Node);
         recount();
+        return;
       }
+      const r = (await res.json()) as { undo?: string | null };
+      const name = card.querySelector('[data-plan-title]')?.textContent?.trim() ?? 'task';
+      document.dispatchEvent(new CustomEvent('kb:toast', { detail: { message: `Moved “${name}”.`, undo: r.undo } }));
     };
 
     // Drag and drop between days.

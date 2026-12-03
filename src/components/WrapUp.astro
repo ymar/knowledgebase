@@ -79,6 +79,8 @@ const friday = dow === 5 || dow === 6;
       if (claimed) await (detail.done ?? Promise.resolve(false));
       else await fetch('/api/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: line, workspaceId: root!.dataset.ws }) });
     }
-    location.reload();
+    const r = (await res.json().catch(() => ({}))) as { undo?: string | null };
+    // Back to the page with an Undo toast (the page reload also shows the new state).
+    location.href = r.undo ? `${location.pathname}?notice=${encodeURIComponent('Wrapped up the day.')}&undo=${r.undo}` : location.pathname;
   });
 </script>

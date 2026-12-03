@@ -1,0 +1,185 @@
+---
+/**
+ * Social planner (inspired by sdras/badumching): posts per platform on the week they go out, a weekly target per
+ * platform, a pile of ideas and drafts without a day, and "did these go out?" for scheduled posts whose day passed.
+ * A post is an object of the Post type; its text is the object's note.
+ */
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { getWorkspaceSettings, postInfo, postPile, postsAwaiting, postsBetween, tally, type Post } from '../lib/db';
+import { addDays, isIsoDay, requestTimeZone, todayIn } from '../lib/format';
+import { mondayOf, weekNumber } from '../lib/goal-week';
+
+const ws = Astro.locals.workspace.id;
+const today = todayIn(requestTimeZone(Astro.request));
+const info = await postInfo(ws);
+const weekParam = Astro.url.searchParams.get('week') ?? '';
+const monday = mondayOf(isIsoDay(weekParam) ? weekParam : today);
+const thisMonday = mondayOf(today);
+const sunday = addDays(monday, 6);
+const [posts, pile, awaiting, settings] = info
+  ? await Promise.all([postsBetween(ws, monday, sunday), postPile(ws), postsAwaiting(ws, today), getWorkspaceSettings(ws)])
+  : [[], [], [], await getWorkspaceSettings(ws)];
+const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+const counts = info ? tally(info.platforms, posts, settings.social_targets) : [];
+const notice = Astro.url.searchParams.get('notice');
+const back = `${Astro.url.pathname}${Astro.url.search.replace(/([?&])(notice|undo)=[^&]*/g, '$1').replace(/[?&]+$/, '').replace(/\?&/, '?')}`;
+const fmt = (iso: string, opt: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...opt, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+const range = `${fmt(monday, { day: 'numeric', month: 'short' })} – ${fmt(sunday, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+const chip: Record<string, string> = { Idea: 'bg-panel text-muted', Draft: 'bg-panel text-ink/70', Scheduled: 'bg-amber-500/15 text-amber-700', Posted: 'bg-emerald-500/15 text-emerald-700' };
+const dayOptions = days.map((d) => ({ value: d, label: `${fmt(d, { weekday: 'short' })} ${fmt(d, { day: 'numeric', month: 'short' })}` }));
+---
+<Base title="Social" wide>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-3xl font-bold tracking-tight md:text-4xl">Social</h1>
+    {info && (
+      <div class="flex items-center gap-1.5">
+        <a href={`/social?week=${addDays(monday, -7)}`} class="btn px-2" aria-label="Previous week" data-prev><Icon name="chevron-left" size={16} /></a>
+        {monday !== thisMonday && <a href="/social" class="btn" data-today>This week</a>}
+        <a href={`/social?week=${addDays(monday, 7)}`} class="btn px-2" aria-label="Next week" data-next><Icon name="chevron-right" size={16} /></a>
+      </div>
+    )}
+  </div>
+
+  {!info ? (
+    <p class="mt-4 text-muted">The Post type is off in this workspace. Turn it on in <a href="/types" class="underline underline-offset-2">Types</a>.</p>
+  ) : (
+    <>
+      <p class="mt-1 text-sm text-muted">Week {weekNumber(monday)} · {range}</p>
+      {notice && <p role="status" class="mt-3 rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">{notice}</p>}
+
+      <form method="post" action="/api/social/add" class="mt-5 flex flex-wrap gap-2" data-post-add>
+        <input type="hidden" name="workspaceId" value={ws} />
+        <input type="hidden" name="back" value={back} />
+        <input name="title" required autocomplete="off" placeholder="A post idea or headline…" aria-label="New post" class="field min-w-0 flex-1 basis-full sm:basis-auto" />
+        <select name="platform" aria-label="Platform" class="field w-auto">
+          {info.platforms.map((p) => <option value={p}>{p}</option>)}
+        </select>
+        <select name="date" aria-label="Day" class="field w-auto">
+          <option value="">Idea (no day yet)</option>
+          {dayOptions.map((d) => <option value={d.value}>{d.label}</option>)}
+        </select>
+        <button class="btn-primary" type="submit"><Icon name="plus" size={16} /> <span class="hidden sm:inline">Add</span></button>
+      </form>
+
+      <section class="mt-6" aria-label="Weekly targets">
+        <ul class="grid gap-2 sm:grid-cols-3 lg:grid-cols-6" data-targets>
+          {counts.map((c) => (
+            <li class="rounded-xl border border-line bg-card px-3 py-2.5" data-target={c.platform}>
+              <p class="truncate text-sm font-medium">{c.platform}</p>
+              <p class="text-xs tabular-nums text-muted" data-tally>{c.posted}{c.target ? `/${c.target}` : ''} posted{c.scheduled ? ` · ${c.scheduled} planned` : ''}</p>
+              {c.target > 0 && (
+                <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-panel" aria-hidden="true">
+                  <div class="h-full rounded-full bg-primary" style={`width:${Math.min(100, Math.round((c.posted / c.target) * 100))}%`}></div>
+                </div>
+              )}
+              <form method="post" action="/api/social/target" class="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
+                <input type="hidden" name="platform" value={c.platform} />
+                <input type="hidden" name="workspaceId" value={ws} />
+                <input type="hidden" name="back" value={back} />
+                <label for={`t-${c.platform}`}>A week</label>
+                <input id={`t-${c.platform}`} name="n" type="number" min="0" max="50" value={c.target || ''} placeholder="–" aria-label={`Weekly target for ${c.platform}`}
+                  class="w-12 rounded border border-line bg-transparent px-1.5 py-0.5 text-center" onchange="this.form.requestSubmit()" />
+              </form>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {awaiting.length > 0 && (
+        <section class="mt-6 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3.5" aria-labelledby="await-h" data-awaiting>
+          <h2 id="await-h" class="text-sm font-semibold">Did these go out?</h2>
+          <ul class="mt-2 divide-y divide-line">
+            {awaiting.map((p) => (
+              <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2" data-awaiting-post={p.id}>
+                <span class="min-w-0 flex-1"><a href={`/o/${p.id}`} class="block truncate text-sm hover:underline">{p.title}</a>
+                  <span class="text-xs text-muted">{p.platform ?? 'No platform'} · {fmt(p.date!, { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
+                <form method="post" action="/api/social/act" class="flex gap-1">
+                  <input type="hidden" name="id" value={p.id} />
+                  <input type="hidden" name="back" value={back} />
+                  <button name="action" value="posted" class="btn px-2 py-1 text-xs">Posted</button>
+                  <button name="action" value="move" class="btn px-2 py-1 text-xs" formaction="/api/social/act" title="Move to today" onclick={`this.form.querySelector('[name=date]').value='${today}'`}>Today</button>
+                  <input type="hidden" name="date" value="" />
+                  <button name="action" value="unschedule" class="btn px-2 py-1 text-xs" title="Back to the pile as a draft">Not yet</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div class="mt-6 grid gap-3 md:grid-cols-7" data-week>
+        {days.map((d) => {
+          const list = posts.filter((p) => p.date === d);
+          return (
+            <section aria-label={fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })} data-day={d}
+              class:list={['rounded-xl border p-2', d === today ? 'border-ink/30 bg-card' : 'border-line bg-panel']}>
+              <p class="mb-1.5 flex items-baseline justify-between px-1 text-sm"><span class="font-semibold">{fmt(d, { weekday: 'short' })}</span><span class="text-xs text-muted">{fmt(d, { day: 'numeric', month: 'short' })}</span></p>
+              <ul class="space-y-1.5">
+                {list.map((p: Post) => (
+                  <li class="rounded-lg border border-line bg-card p-2 text-sm" data-post={p.id}>
+                    <a href={`/o/${p.id}`} class="block break-words leading-snug hover:underline">{p.title}</a>
+                    <p class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span class="text-muted">{p.platform ?? '–'}</span>
+                      <span class:list={['rounded px-1.5 py-0.5', chip[p.status]]}>{p.status}</span>
+                    </p>
+                    <form method="post" action="/api/social/act" class="mt-1.5 flex flex-wrap items-center gap-1">
+                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="back" value={back} />
+                      {p.status !== 'Posted' && <button name="action" value="posted" class="rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-hover hover:text-ink">Posted</button>}
+                      <input type="hidden" name="action" value="move" />
+                      <label class="sr-only" for={`mv-${p.id}`}>Move {p.title} to</label>
+                      <select id={`mv-${p.id}`} name="date" class="max-w-[5.5rem] cursor-pointer rounded bg-transparent px-1 py-0 text-[11px] text-muted hover:bg-hover" onchange="this.form.requestSubmit()">
+                        <option value="" selected>Move to…</option>
+                        {dayOptions.filter((o) => o.value !== d).map((o) => <option value={o.value}>{o.label}</option>)}
+                      </select>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+
+      <section class="mt-8" aria-labelledby="pile-h">
+        <h2 id="pile-h" class="eyebrow mb-3">Ideas and drafts <span class="ml-1 tabular-nums">{pile.length}</span></h2>
+        {pile.length === 0 ? (
+          <p class="rounded-xl border border-dashed border-line px-6 py-6 text-center text-sm text-muted">Nothing waiting. Add an idea above; give it a day when you know when it goes out.</p>
+        ) : (
+          <ul class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card" data-pile>
+            {pile.map((p) => (
+              <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5" data-pile-post={p.id}>
+                <span class="min-w-0 flex-1"><a href={`/o/${p.id}`} class="block truncate text-[15px] hover:underline">{p.title}</a>
+                  <span class="text-xs text-muted">{p.platform ?? 'No platform'} · <span class:list={['rounded px-1.5 py-0.5', chip[p.status]]}>{p.status}</span></span></span>
+                <form method="post" action="/api/social/act" class="flex items-center gap-1.5">
+                  <input type="hidden" name="id" value={p.id} />
+                  <input type="hidden" name="back" value={back} />
+                  <input type="hidden" name="action" value="schedule" />
+                  <label class="sr-only" for={`plan-${p.id}`}>Plan {p.title} on</label>
+                  <select id={`plan-${p.id}`} name="date" class="field w-auto py-1 text-xs" onchange="if (this.value) this.form.requestSubmit()">
+                    <option value="">Plan on…</option>
+                    {dayOptions.map((o) => <option value={o.value}>{o.label}</option>)}
+                  </select>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  )}
+
+  <script>
+    // [ and ] change week, t goes to this week. Not while typing.
+    document.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const go = (sel: string) => { const a = document.querySelector<HTMLAnchorElement>(sel); if (a) { e.preventDefault(); location.href = a.href; } };
+      if (e.key === '[') go('[data-prev]');
+      else if (e.key === ']') go('[data-next]');
+      else if (e.key === 't') go('[data-today]');
+    });
+  </script>
+</Base>

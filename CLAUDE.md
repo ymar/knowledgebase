@@ -126,7 +126,7 @@ Do not copy Capacities assets, icons, logo or wording.
   the same element (w-auto, px-2, py-1.5) override them.
 - MCP server at `/mcp` (`src/lib/mcp/server.ts`, MCP SDK v2 `createMcpHandler`, stateless). Tools: list_workspaces,
   list_types, search, get_object, list_objects, get_daily_note, append_to_daily_note, create_object, update_object,
-  create_type, add_properties, list_tasks, create_task, set_task_status, complete_task, get_calendar, save_weblink, get_week, set_week_intention, add_goal, list_stale, wrap_up_day. No deletes. Markdown in, via `src/lib/from-markdown.ts` ([[Title]] links).
+  create_type, add_properties, list_tasks, create_task, set_task_status, complete_task, get_calendar, save_weblink, get_week, set_week_intention, add_goal, list_stale, wrap_up_day, undo_last, get_social, add_post. No deletes. Markdown in, via `src/lib/from-markdown.ts` ([[Title]] links).
   Auth: Cloudflare Access with Managed OAuth; vars ACCESS_TEAM_DOMAIN, ACCESS_AUD, TIMEZONE in wrangler.jsonc.
 - Aliases (migration 0014): `objects.aliases`, one per line (`splitAliases`), edited under the title as a comma list
   (`set-aliases`; deduped, never the title). FTS columns are title, aliases, text_content (snippet column 2, bm25
@@ -239,6 +239,26 @@ Do not copy Capacities assets, icons, logo or wording.
     Document is the plain page. The notes editor stays below as "Notes". Items are tasks that have the page as Context.
   - Calendar block (`/ Calendar`, `monthCalendar`): a month of the tasks that have this note as Context, by Date
     (`GET /api/objects/:id/calendar?month=`), "+" on a day adds one for the note. Needs the note to exist (selfId).
+- Batch 4 (migration 0021 adds the `undo_log` table and the starter type Post; the app works without it: no Undo, and
+  Social says the Post type is off):
+  - Undo (`src/lib/db/undo.ts`): before a task action the affected rows are saved (`snapshotObjects` + `saveUndo`, one
+    entry, newest 20 per workspace, max a day old); `undoById` puts properties and `deleted_at` back, and updates twice so
+    the push-counter trigger can't count the restore as a postponement. Wired into triage (today, tomorrow, someday,
+    drop), the week planner move, wrap up, plan, "Move open to tomorrow" and the social actions. Form actions redirect with
+    `?notice=…&undo=<id>`; JSON actions return `undo`. `Base.astro` shows the toast (message + Undo, 15 s) from the
+    `undo` param or a `kb:toast` event, removes the page's duplicate notice line, and posts `POST /api/undo {id?}`.
+    MCP `undo_last` undoes the newest entry; only one step back, no redo.
+  - Social (`/social`, sidebar under Calendar; Post leaves the type list): type Post with Platform (X, LinkedIn,
+    Instagram, YouTube, Newsletter, Blog: the options are editable on the type), Status (Idea, Draft, Scheduled,
+    Posted), Date (its daily-notes property, so scheduled posts show on days and in the calendar) and Link; the post
+    text is the object's note. Week view (`?week=`, [ ] t), weekly targets per platform (`settings.social_targets`,
+    `setSocialTarget`, shown as posted/target and planned), the pile of ideas and drafts without a day ("Plan on…"),
+    and "Did these go out?" for scheduled posts whose day passed (Posted, Today, Not yet = back to the pile as a draft).
+    Actions: `POST /api/social/add|act|target`. MCP `get_social`, `add_post`.
+  - WebMCP (`src/scripts/webmcp.ts`, registered from `Base.astro`): where the browser has `navigator.modelContext`
+    (or `document.modelContext`), the page registers search, list_tasks, add_task, complete_task, capture, open_page and
+    undo_last (the first two read-only), which call KB's own endpoints with the page's session. Nothing happens without
+    the API. `GET /api/tasks/list?scope=today|inbox|week|stale` is the JSON they read. Tests stub `modelContext`.
 - Custom domain: `kb.ymar.nl` is attached to the Worker and protected by Access (Managed OAuth). Add a hostname to
   the Worker only after it is in the same Access application; otherwise it serves the app unprotected.
 - `astro dev` runs as a managed background process: stop it with `npx astro dev stop` before `db:reset`.
@@ -399,9 +419,9 @@ Ranked by value for daily use. SCHEMA items need the SQL approved first.
 - [x] Timeline (Gantt) with dependencies; plan back from a deadline or forward from a start (batch 3).
 - [x] Month calendar block inside a note, showing that note's tasks by date (batch 3).
 - [x] Pages with a layout: Document, Checklist, Journal, Board, Timeline (batch 3).
-- [ ] Social planner: posts per platform with weekly targets and an ideas pile (batch 4).
-- [ ] Undo for task actions (drop, move, wrap up) (batch 4).
-- [ ] WebMCP: tools for in-browser agents on the page (batch 4).
+- [x] Social planner: posts per platform with weekly targets and an ideas pile (batch 4).
+- [x] Undo for task actions (drop, move, wrap up, plan, social) (batch 4).
+- [x] WebMCP: tools for in-browser agents on the page (batch 4).
 - Out of scope: the built-in AI assistant, screenshot import, calendar sync and meeting prep, Unsplash, Supabase sync.
 
 ### Only if asked (P3)

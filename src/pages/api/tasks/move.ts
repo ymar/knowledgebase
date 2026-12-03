@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { getObject, isTaskType, setPropertyValue } from '../../../lib/db';
+import { getObject, isTaskType, saveUndo, setPropertyValue, snapshotObjects } from '../../../lib/db';
 import { isIsoDay } from '../../../lib/format';
 import { json } from '../../../lib/http';
 
@@ -10,6 +10,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!o || !isTaskType(o.type_id)) return json({ error: 'Not a task' }, 404);
   const date = body.date === null ? null : typeof body.date === 'string' && isIsoDay(body.date) ? body.date : undefined;
   if (date === undefined) return json({ error: 'Bad date' }, 400);
+  const undo = await saveUndo(o.workspace_id, `Moved “${o.title}”`, await snapshotObjects(o.workspace_id, [o.id]));
   await setPropertyValue(o.id, 'date', date);
-  return json({ id: o.id, date });
+  return json({ id: o.id, date, undo });
 };

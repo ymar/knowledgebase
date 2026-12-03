@@ -23,6 +23,8 @@ export * from './weblinks';
 export * from './goals';
 export * from './timeline';
 export * from './pages';
+export * from './undo';
+export * from './social';
 export * from './search';
 export * from './query';
 export * from './tags';

@@ -6,7 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
-  staleTasks, rescheduleTasks, allTasks, completeTask, createObject, findDay, getBacklinks, getObject, getOrCreateDay, getSummaries,
+  undoById, postInfo, postsBetween, postPile, postsAwaiting, tally, getWorkspaceSettings, saveProperties as saveProps, staleTasks, rescheduleTasks, allTasks, completeTask, createObject, findDay, getBacklinks, getObject, getOrCreateDay, getSummaries,
   getTypeById, isTaskType, listObjectsByType, listTypes, listWorkspaces, pickedTags, saveContent,
   saveProperties, searchFullText, renameObject, taskTypeIdFor, tasksForDay, dateReferences,
   createType, freeSlug, updateType, setTaskStatus, setAliases, splitAliases, setObjectMeta, goalTypeFor, setWeekIntention, listGoals, calendarEntries, daysWithNotes, reviewedDays,
@@ -530,6 +530,70 @@ export function buildMcpServer(opts: { origin: string; timeZone: string }): McpS
       await saveContent(id, [...(note.content as Block[]), ...(await markdownToBlocks(line.trim(), ws.id))]);
     }
     return text(`Done: ${done.length}. ${to ? `Moved ${rest.length} to ${to}.` : `Left ${rest.length} open on today.`}${line?.trim() ? ' Added the line to today’s note.' : ''}`);
+  }));
+
+  server.registerTool('undo_last', {
+    title: 'Undo the last task change',
+    description: "Puts back what the last task action changed: a move, a drop (to the trash), a wrap-up, a plan or a social post action. Says what it undid. Only the most recent action can be undone, once.",
+    inputSchema: z.object({ workspace: wsArg }),
+  }, safe(async ({ workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const r = await undoById(ws.id);
+    if (!r) return text('Nothing to undo.');
+    return text(`Undid: ${r.label} (${r.count} ${r.count === 1 ? 'item' : 'items'} put back).`);
+  }));
+
+  server.registerTool('get_social', {
+    title: 'Social planner',
+    description: "A week of social posts (default this week): per platform how many are posted and planned against the weekly target, the posts by day, scheduled posts whose day passed without being marked posted, and the pile of ideas and drafts.",
+    inputSchema: z.object({ week: z.string().optional().describe('Any date in the week; default today'), workspace: wsArg }),
+    annotations: { readOnlyHint: true },
+  }, safe(async ({ week, workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const info = await postInfo(ws.id);
+    if (!info) throw new Error(`The Post type is off in ${ws.name}.`);
+    const monday = mondayOf(week && isIsoDay(week) ? week : today());
+    const sunday = addDays(monday, 6);
+    const [posts, pile, awaiting, settings] = await Promise.all([postsBetween(ws.id, monday, sunday), postPile(ws.id), postsAwaiting(ws.id, today()), getWorkspaceSettings(ws.id)]);
+    const line = (p: { title: string; platform: string | null; status: string; id: string }) => `${p.title} (${p.platform ?? 'no platform'}, ${p.status}, id ${p.id})`;
+    const out = [`# Social, week of ${dayLabel(monday)} (${ws.name})`, '', '## Targets'];
+    for (const c of tally(info.platforms, posts, settings.social_targets)) out.push(`- ${c.platform}: ${c.posted}${c.target ? `/${c.target}` : ''} posted, ${c.scheduled} planned`);
+    out.push('', '## Posts');
+    for (let d = monday; d <= sunday; d = addDays(d, 1)) {
+      const list = posts.filter((p) => p.date === d);
+      if (list.length) out.push(`${dayLabel(d)}:`, ...list.map((p) => `- ${line(p)}`));
+    }
+    if (!posts.length) out.push('(none this week)');
+    if (awaiting.length) out.push('', '## Did these go out? (scheduled, day passed)', ...awaiting.map((p) => `- ${line(p)}, ${p.date}`));
+    out.push('', '## Ideas and drafts without a day', ...(pile.length ? pile.map((p) => `- ${line(p)}`) : ['(none)']));
+    return text(out.join('\n'));
+  }));
+
+  server.registerTool('add_post', {
+    title: 'Add a social post',
+    description: 'Adds a post idea, or with a date a scheduled post. Optional Markdown for the post text (the object\'s note).',
+    inputSchema: z.object({
+      title: z.string().min(1),
+      platform: z.string().optional().describe('X, LinkedIn, Instagram, YouTube, Newsletter or Blog (as set up on the Post type)'),
+      date: z.string().optional().describe('YYYY-MM-DD: makes it Scheduled'),
+      markdown: z.string().optional(),
+      workspace: wsArg,
+    }),
+  }, safe(async ({ title, platform, date, markdown, workspace }) => {
+    const ws = await resolveWorkspace(workspace);
+    const info = await postInfo(ws.id);
+    if (!info) throw new Error(`The Post type is off in ${ws.name}.`);
+    const t = (await getTypeById(info.typeId))!;
+    const plat = platform ? info.platforms.find((p) => p.toLowerCase() === platform.toLowerCase()) : undefined;
+    if (platform && !plat) throw new Error(`Unknown platform "${platform}". Use one of: ${info.platforms.join(', ')}.`);
+    const dated = date && isIsoDay(date) ? date : undefined;
+    const id = await createObject({ workspaceId: ws.id, typeId: info.typeId, title });
+    await saveProps(id, t.properties, { status: dated ? 'Scheduled' : 'Idea', ...(plat ? { platform: plat } : {}), ...(dated ? { date: dated } : {}) });
+    if (markdown) {
+      const o = (await getObject(id))!;
+      await saveContent(id, [...(o.content as Block[]), ...(await markdownToBlocks(markdown, ws.id))]);
+    }
+    return text(`Added ${dated ? `a ${plat ?? ''} post for ${dated}` : 'an idea'}: "${title}" (id ${id}). ${origin}/o/${id}`);
   }));
 
   server.registerTool('set_task_status', {

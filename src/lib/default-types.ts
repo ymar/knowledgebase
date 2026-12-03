@@ -83,4 +83,13 @@ export const DEFAULT_TYPES: {
       { key: 'layout', label: 'Layout', kind: 'select', options: ['Document', 'Checklist', 'Journal', 'Board', 'Timeline'] },
     ],
   },
+  {
+    id: 'type_post', name: 'Post', slug: 'post', icon: 'message', color: '#db2777', sort: 9, dayKey: 'date',
+    properties: [
+      { key: 'platform', label: 'Platform', kind: 'select', options: ['X', 'LinkedIn', 'Instagram', 'YouTube', 'Newsletter', 'Blog'] },
+      { key: 'status', label: 'Status', kind: 'select', options: ['Idea', 'Draft', 'Scheduled', 'Posted'] },
+      { key: 'date', label: 'Date', kind: 'date' },
+      { key: 'link', label: 'Link', kind: 'url' },
+    ],
+  },
 ];

@@ -3,7 +3,7 @@ import '../styles/global.css';
 import Icon from '../components/Icon.astro';
 import TypeTile from '../components/TypeTile.astro';
 import CommandPalette from '../components/react/CommandPalette';
-import { ACCENTS, getWorkspaceSettings, listTypes, countByType, listPinned, isTaskType, isGoalType } from '../lib/db';
+import { ACCENTS, getWorkspaceSettings, listTypes, countByType, listPinned, isTaskType, isGoalType, isPostType } from '../lib/db';
 import { dayLabel } from '../lib/format';
 
 interface Props { title?: string; activeTypeId?: string; activeObjectId?: string; home?: boolean; wide?: boolean }
@@ -23,7 +23,8 @@ const accentCss = accent
 // Tasks get their own entry at the top, like Capacities; the Task type leaves the types list.
 const taskType = types.find((t) => isTaskType(t.id));
 const goalType = types.find((t) => isGoalType(t.id));
-const navTypes = types.filter((t) => !isTaskType(t.id) && !isGoalType(t.id));
+const postType = types.find((t) => isPostType(t.id));
+const navTypes = types.filter((t) => !isTaskType(t.id) && !isGoalType(t.id) && !isPostType(t.id));
 const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, icon: t.icon, color: t.color }));
 ---
 <!doctype html>
@@ -46,7 +47,7 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
     <title>{title === 'KB' ? 'KB' : `${title} · KB`}</title>
       {accentCss && <style set:html={accentCss} data-accent={wsSettings.accent}></style>}
   </head>
-  <body class="min-h-screen antialiased">
+  <body class="min-h-screen antialiased" data-ws={ws.id} data-task-type={taskType?.enabled ? taskType.id : ''}>
     <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-ink">Skip to content</a>
 
     <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-page/90 px-4 py-2.5 backdrop-blur md:hidden">
@@ -125,6 +126,13 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
           <span class="flex h-6 w-6 items-center justify-center text-muted"><Icon name="calendar" size={16} /></span>
           Calendar
         </a>
+        {postType && (
+          <a href="/social" aria-current={Astro.url.pathname === '/social' ? 'page' : undefined}
+            class="-mt-3 mb-4 flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-hover aria-[current=page]:bg-card aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:shadow-xs">
+            <span class="flex h-6 w-6 items-center justify-center text-muted"><Icon name="message" size={16} /></span>
+            Social
+          </a>
+        )}
         {goalType && (
           <a href="/goals" aria-current={Astro.url.pathname === '/goals' ? 'page' : undefined}
             class="-mt-3 mb-4 flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-hover aria-[current=page]:bg-card aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:shadow-xs">
@@ -241,12 +249,59 @@ const paletteTypes = types.map((t) => ({ id: t.id, name: t.name, slug: t.slug, i
         if (f) { e.preventDefault(); f.focus(); }
       });
     </script>
-      <div data-celebrate hidden role="status" aria-live="polite"
+      <div data-toast hidden role="status" aria-live="polite"
+      class="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 [&[hidden]]:hidden">
+      <div class="pointer-events-auto flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 text-sm shadow-lg">
+        <span data-toast-text>Done.</span>
+        <button type="button" data-toast-undo class="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-ink">Undo</button>
+        <button type="button" data-toast-close aria-label="Dismiss" class="text-muted hover:text-ink">×</button>
+      </div>
+    </div>
+    <div data-celebrate hidden role="status" aria-live="polite"
       class="pointer-events-none fixed inset-x-0 bottom-8 z-50 flex justify-center px-4">
       <p class="celebrate-card rounded-2xl border border-line bg-card px-5 py-3 text-sm font-medium shadow-lg">Everything for today is done. Nice work.</p>
     </div>
     <script>
+      import { registerWebMcp } from '../scripts/webmcp';
       // A small celebration when the last open task of today is ticked (TaskList / week planner send kb:all-done).
+      // WebMCP: offer a few tools to in-browser agents where the browser supports it (src/scripts/webmcp.ts).
+      registerWebMcp({ ws: document.body.dataset.ws ?? '', taskTypeId: document.body.dataset.taskType ?? '' });
+
+      // Undo toast: `?undo=<id>` in the URL (after a form action) or a `kb:toast` event ({ message, undo }).
+      const toast = document.querySelector<HTMLElement>('[data-toast]');
+      let toastTimer: ReturnType<typeof setTimeout> | undefined;
+      const showToast = (message: string, undo: string) => {
+        if (!toast) return;
+        toast.querySelector('[data-toast-text]')!.textContent = message;
+        toast.dataset.undo = undo;
+        toast.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toast.hidden = true; }, 15000);
+      };
+      const cleanUrl = () => {
+        const u = new URL(location.href);
+        u.searchParams.delete('undo');
+        u.searchParams.delete('notice');
+        return `${u.pathname}${u.search}${u.hash}`;
+      };
+      toast?.querySelector('[data-toast-close]')?.addEventListener('click', () => { toast.hidden = true; });
+      toast?.querySelector('[data-toast-undo]')?.addEventListener('click', async () => {
+        const res = await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: toast.dataset.undo }) }).catch(() => null);
+        if (res?.ok) location.href = cleanUrl();
+        else showToast('Nothing left to undo.', '');
+      });
+      document.addEventListener('kb:toast', (e) => {
+        const d = (e as CustomEvent<{ message?: string; undo?: string | null }>).detail;
+        if (d?.undo) showToast(d.message ?? 'Done.', d.undo);
+      });
+      const fromUrl = new URL(location.href).searchParams.get('undo');
+      if (fromUrl) {
+        const message = new URL(location.href).searchParams.get('notice') ?? 'Done.';
+        showToast(message, fromUrl);
+        // The toast carries the message: the page's own notice line says the same thing, so it steps aside.
+        document.querySelectorAll<HTMLElement>('#main [role="status"]').forEach((el) => { if (el.textContent?.trim() === message.trim()) el.remove(); });
+      }
+
       document.addEventListener('kb:all-done', () => {
         const el = document.querySelector<HTMLElement>('[data-celebrate]');
         if (!el) return;

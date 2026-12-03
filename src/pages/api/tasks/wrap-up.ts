@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { completeTask, getObject, isTaskType, rescheduleTasks } from '../../../lib/db';
+import { completeTask, getObject, isTaskType, rescheduleTasks, saveUndo, snapshotObjects } from '../../../lib/db';
 import { isIsoDay, requestTimeZone, todayIn } from '../../../lib/format';
 import { json } from '../../../lib/http';
 import { resolveWs } from '../../../lib/workspace';
@@ -23,9 +23,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
     return out;
   };
   const done = await mine(ids(body.done));
-  for (const id of done) await completeTask(id, true, today);
   const to = typeof body.to === 'string' && isIsoDay(body.to) && body.to > today ? body.to : null;
-  const move = to ? (await mine(ids(body.move))).filter((id) => !done.includes(id)) : [];
-  if (to) await rescheduleTasks(ws, move, to);
-  return json({ done: done.length, moved: move.length, to });
+  const moveIds = to ? (await mine(ids(body.move))).filter((id) => !done.includes(id)) : [];
+  const undo = await saveUndo(ws, 'Wrapped up the day', await snapshotObjects(ws, [...done, ...moveIds]));
+  for (const id of done) await completeTask(id, true, today);
+  if (to) await rescheduleTasks(ws, moveIds, to);
+  return json({ done: done.length, moved: moveIds.length, to, undo });
 };
