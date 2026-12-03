@@ -8,7 +8,7 @@
     {
       "binding": "DB",
       "database_name": "kb-db",
-      "database_id": "7ebeb5d4-8c14-488e-9845-050f832a1d29",
+      "database_id": "7f71ed6a-b953-4cdb-91bf-8579784fe0c2",
       "migrations_dir": "migrations"
     }
   ],
