@@ -6,7 +6,8 @@ Do not copy Capacities assets, icons, logo or wording.
 
 ## Working rules
 
-- Push only to the session's `claude/*` branch. Never push to `main`. This is not a production app.
+- Push to the session's `claude/*` branch by default. Push to `main` only when the user explicitly asks for it in that
+  message, as a normal fast-forward push (never force). This is not a production app.
 - Stop after each phase (and each gap batch below), report what was built and how to test it, wait for "go".
 - Show schema changes before applying them. Migrations are append-only: never edit an applied file.
 - If two requirements conflict or something is unclear, ask. Don't guess.
